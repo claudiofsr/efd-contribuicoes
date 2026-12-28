@@ -38,6 +38,8 @@
 # git ls-tree -r --name-only cc93ed1 | grep -iE 'excel|format'
 # git show cc93ed1:src/export/excel.rs > excel-old.rs
 # git show cc93ed1:src/export/format.rs > format-old.rs
+# git show aa2ba6e:src/munkres.rs
+# git show 9ee3b7c:src/munkres.rs
 
 clear
 
