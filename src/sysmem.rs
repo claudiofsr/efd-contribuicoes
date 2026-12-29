@@ -333,12 +333,11 @@ where
         return Ok(Vec::new());
     }
 
+    let tamanhos: Vec<u64> = (0..files.len())
+        .map(|i| tamanho_do_arquivo(&files[i]))
+        .collect();
     let mut ordem: Vec<usize> = (0..files.len()).collect();
-    ordem.sort_unstable_by(|&a, &b| {
-        tamanho_do_arquivo(&files[b])
-            .cmp(&tamanho_do_arquivo(&files[a]))
-            .then_with(|| a.cmp(&b))
-    });
+    ordem.sort_unstable_by(|&a, &b| tamanhos[b].cmp(&tamanhos[a]).then_with(|| a.cmp(&b)));
 
     let workers_arquivo = planejamento.arquivos_simultaneos.min(files.len()).max(1);
     if workers_arquivo == 1 {
