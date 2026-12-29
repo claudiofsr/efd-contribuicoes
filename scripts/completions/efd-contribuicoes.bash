@@ -23,7 +23,7 @@ _efd__contribuicoes() {
 
     case "${cmd}" in
         efd__contribuicoes)
-            opts="-f -r -e -o -t -p -n -m -k -y -s -j -c -d -g -X -h -V --find --range --excluir-saidas --operacoes-de-creditos --excluir-cst-49 --csv --no-excel --memory-mode --keys --keys-lines --stream --xlsx-mensal --concat-csv --jobs --mem-factor --clear-terminal --debug --generate --exemplos --help --version"
+            opts="-f -r -e -o -t -p -n -m -k -y -s -j -c -d -g -X -h -V --find --range --excluir-saidas --operacoes-de-creditos --excluir-cst-49 --csv --no-excel --memory-mode --keys --keys-lines --stream --xlsx-mensal --jobs --clear-terminal --debug --generate --exemplos --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -58,10 +58,6 @@ _efd__contribuicoes() {
                     return 0
                     ;;
                 -j)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --mem-factor)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

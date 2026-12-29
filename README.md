@@ -62,7 +62,6 @@ São localizados, inclusive em subdiretórios, os arquivos no padrão `PISCOFINS
 | `-j`, `--jobs N`                | Limita o número de workers paralelos                                                                                    |
 | `-s`, `--stream`                | Ativa o modo streaming                                                                                                  |
 | `--xlsx-mensal`                 | Gera um Excel completo por arquivo (requer `-s`)                                                                        |
-| `--concat-csv`                  | Gera um CSV final único (requer `-s` e `-p`)                                                                            |
 | `-k`, `--keys`                  | Extrai somente as chaves de acesso (requer `-r`)                                                                        |
 | `-y`, `--keys-lines [N]`        | Divide as chaves por tipo, com até N linhas por arquivo (padrão: 999; requer `-k`)                                      |
 | `-c`, `--clear-terminal`        | Limpa a tela antes da análise                                                                                           |
@@ -77,29 +76,30 @@ São localizados, inclusive em subdiretórios, os arquivos no padrão `PISCOFINS
 | Caminho                                            | Conteúdo                                                   |
 | -------------------------------------------------- | ---------------------------------------------------------- |
 | `novo/Info do Contribuinte EFD Contribuicoes.xlsx` | Planilha Excel                                             |
-| `novo/Info do Contribuinte EFD Contribuicoes.csv`  | CSV (com `-p`; no streaming, também requer `--concat-csv`) |
+| `novo/Info do Contribuinte EFD Contribuicoes.csv`  | CSV (com `-p`)                                             |
 | `efd-contribuicoes-output.txt`                     | Resumo da execução, no diretório atual                     |
-| `novo/spill/`                                      | Arquivos intermediários e por EFD do modo streaming        |
+| `novo/spill/`                                      | Intermediários e Excel por EFD do modo streaming           |
 | `novo/chaves.txt`                                  | Chaves de acesso (`-k`)                                    |
 | `novo/chaves-<tipo>-parte<NN>.txt`                 | Chaves divididas por tipo (`-k -y`)                        |
 
 ## Modo streaming
 
-Indicado para muitos arquivos ou arquivos grandes. Cada EFD é analisado, reduzido a um checkpoint (`.agg`) em `novo/spill/` e descartado da memória. Ao final, os checkpoints são consolidados.
+Indicado para muitos arquivos ou arquivos grandes. Gera os mesmos arquivos do modo padrão, com uso limitado de RAM: cada EFD é reduzido a um checkpoint (`.agg`) em `novo/spill/` e, depois da consolidação, relido um por vez para gravar o CSV e o Excel.
 
 ```console
-efd-contribuicoes -s -r 1 100                      # Excel de consolidação
-efd-contribuicoes -s -r 1 100 -p                   # + um CSV por arquivo em novo/spill
-efd-contribuicoes -s -r 1 100 -p --concat-csv      # + CSV final único em novo/
+efd-contribuicoes -s -r 1 100                      # mesmo Excel do modo padrão
+efd-contribuicoes -s -r 1 100 -p                   # + mesmo CSV do modo padrão
 efd-contribuicoes -s -r 1 100 --xlsx-mensal        # + um Excel completo por arquivo
 efd-contribuicoes -s -r 1 100 --xlsx-mensal -n     # somente os Excel por arquivo
 ```
 
-- O Excel consolidado contém somente as abas **Consolidação CST** e **Análise dos Créditos**.
-- Se a consolidação única não couber no orçamento de RAM estimado, é gerado um Excel por CNPJ base em `novo/<cnpj_base>/`.
-- O CSV de `--concat-csv` segue o mesmo formato, ordem e numeração de linhas do modo padrão.
+- Cada arquivo só é admitido quando a RAM estimada para ele (24 vezes o seu tamanho, mais 128 MiB) cabe no orçamento de 90% da RAM disponível.
+- Um arquivo maior que o orçamento é analisado sozinho, com aviso; o consumo de um único arquivo não é limitado.
+- Para o menor consumo na escrita do Excel, use `-m constant-memory`. No streaming, `in-memory` equivale a `low-memory`.
+- Os temporários do Excel ficam nas próprias pastas de saída (`novo/` e `novo/spill/`), sem usar o `/tmp`; não é preciso definir `TMPDIR`.
+- A coluna `Linhas` é contínua a partir de 2, contada após os filtros; cada Excel de `--xlsx-mensal` reinicia em 2.
 
-> **Atenção:** cada execução em streaming começa removendo os arquivos `.agg`, `.csv`, `.xlsx` e `.tmp` de `novo/spill/`. Não há retomada de uma execução anterior. Copie o que quiser preservar antes de executar novamente.
+> **Atenção:** cada execução em streaming começa removendo os arquivos `.agg`, `.xlsx` e `.tmp` de `novo/spill/`. Não há retomada de uma execução anterior. Copie o que quiser preservar antes de executar novamente.
 
 ## Chaves de acesso
 

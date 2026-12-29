@@ -1,6 +1,15 @@
 use super::*;
 use std::io::Write;
 
+fn plano(arquivos_simultaneos: usize, orcamento_ram: u64) -> PlanejamentoParalelo {
+    PlanejamentoParalelo {
+        threads_pool: 4,
+        arquivos_simultaneos,
+        orcamento_ram,
+        ram_por_byte: RAM_POR_BYTE_EFD,
+    }
+}
+
 fn arquivo_ficticio(tamanho: usize) -> tempfile::NamedTempFile {
     let mut tmp = tempfile::NamedTempFile::new().unwrap();
     tmp.write_all(&vec![b'0'; tamanho]).unwrap();
@@ -128,13 +137,14 @@ fn processar_arquivos_em_paralelo_limita_concorrencia_e_preserva_ordem() -> EFDR
     let ativos = AtomicUsize::new(0);
     let pico_ativos = AtomicUsize::new(0);
 
-    let resultados = processar_arquivos_em_paralelo(&files, &pool, 2, |idx, _path| {
-        let agora = ativos.fetch_add(1, Ordering::SeqCst) + 1;
-        pico_ativos.fetch_max(agora, Ordering::SeqCst);
-        thread::sleep(std::time::Duration::from_millis(10));
-        ativos.fetch_sub(1, Ordering::SeqCst);
-        Ok(idx * 10)
-    })?;
+    let resultados =
+        processar_arquivos_em_paralelo(&files, &pool, plano(2, u64::MAX), |idx, _path| {
+            let agora = ativos.fetch_add(1, Ordering::SeqCst) + 1;
+            pico_ativos.fetch_max(agora, Ordering::SeqCst);
+            thread::sleep(std::time::Duration::from_millis(10));
+            ativos.fetch_sub(1, Ordering::SeqCst);
+            Ok(idx * 10)
+        })?;
 
     assert!(pico_ativos.load(Ordering::SeqCst) <= 2);
     assert_eq!(resultados, vec![0, 10, 20, 30, 40, 50]);
@@ -147,7 +157,7 @@ fn processar_arquivos_em_paralelo_propaga_erro() -> EFDResult<()> {
     let files: Vec<PathBuf> = tmps.iter().map(|t| t.path().to_path_buf()).collect();
     let pool = criar_pool_rayon(4, "teste_erro")?;
 
-    let res = processar_arquivos_em_paralelo(&files, &pool, 2, |idx, _| {
+    let res = processar_arquivos_em_paralelo(&files, &pool, plano(2, u64::MAX), |idx, _| {
         if idx == 2 {
             Err(EFDError::Other("falha simulada".into()))
         } else {
@@ -183,9 +193,9 @@ fn com_tempo_limite(f: impl FnOnce() + Send + 'static) {
 #[test]
 fn admissao_com_zero_arquivos_em_voo_garante_progresso() {
     com_tempo_limite(|| {
-        let portao = PortaoRam::new();
+        let portao = PortaoRam::new(u64::MAX);
         // Mesmo sob qualquer pressão externa, em_voo==0 admite.
-        assert!(portao.tentar_admitir().is_some());
+        assert!(portao.tentar_admitir(1).is_some());
     });
 }
 
@@ -197,7 +207,7 @@ fn admissao_com_zero_arquivos_em_voo_garante_progresso() {
 fn bug1_regressao_admissao_serializa_sem_estouro_simultaneo() {
     com_tempo_limite(|| {
         const WORKERS: usize = 4;
-        let portao = PortaoRam::new();
+        let portao = PortaoRam::new(u64::MAX);
         let barreira = std::sync::Barrier::new(WORKERS);
         let ativos = AtomicUsize::new(0);
         let max_ativos = AtomicUsize::new(0);
@@ -207,13 +217,13 @@ fn bug1_regressao_admissao_serializa_sem_estouro_simultaneo() {
         // dependam do drop + notify (o sob_pressao real pode ser false na CI).
         // Aqui validamos a serialização do mutex/condvar do portão.
         thread::scope(|scope| {
-            let _guarda_primeiro = portao.tentar_admitir().expect("primeiro deve admitir");
+            let _guarda_primeiro = portao.tentar_admitir(1).expect("primeiro deve admitir");
             for _ in 0..WORKERS {
                 scope.spawn(|| {
                     barreira.wait();
                     // Sem pressão de RAM real, todos podem passar; o teste
                     // abaixo garante que em_voo é decrementado no Drop.
-                    if let Some(guarda) = portao.tentar_admitir() {
+                    if let Some(guarda) = portao.tentar_admitir(1) {
                         let atual = ativos.fetch_add(1, Ordering::SeqCst) + 1;
                         max_ativos.fetch_max(atual, Ordering::SeqCst);
                         thread::sleep(Duration::from_millis(15));
@@ -236,9 +246,9 @@ fn bug1_regressao_admissao_serializa_sem_estouro_simultaneo() {
 #[test]
 fn bug1_regressao_abortar_desbloqueia_espera_sem_admitir() {
     com_tempo_limite(|| {
-        let portao = PortaoRam::new();
+        let portao = PortaoRam::new(u64::MAX);
         let _guarda_em_voo = portao
-            .tentar_admitir()
+            .tentar_admitir(1)
             .expect("primeiro arquivo deve ser admitido");
         let esperando = AtomicUsize::new(0);
 
@@ -247,7 +257,7 @@ fn bug1_regressao_abortar_desbloqueia_espera_sem_admitir() {
                 esperando.store(1, Ordering::Release);
                 // Sem pressão real o admitir pode retornar Some; o abort
                 // durante a espera é o foco do teste de desbloqueio.
-                portao.tentar_admitir().is_some()
+                portao.tentar_admitir(1).is_some()
             });
 
             while esperando.load(Ordering::Acquire) == 0 {
@@ -260,7 +270,7 @@ fn bug1_regressao_abortar_desbloqueia_espera_sem_admitir() {
                 .join()
                 .expect("thread de espera não deve entrar em pânico");
             // Após abortar, novas admissões falham.
-            assert!(portao.tentar_admitir().is_none());
+            assert!(portao.tentar_admitir(1).is_none());
         });
     });
 }
@@ -272,4 +282,49 @@ fn fracao_max_e_unica_constante_de_limite() {
     let total = 10 * GIB;
     let reserva = ((total as f64) * (1.0 - FRACAO_MAX_RAM_DISPONIVEL)).ceil() as u64;
     assert_eq!(reserva, GIB);
+}
+
+/// Regressão do estouro de RAM: todos os arquivos eram admitidos de uma vez,
+/// antes de qualquer um consumir a memória que a checagem de pressão observaria.
+#[test]
+fn reservas_de_ram_limitam_os_arquivos_em_voo() -> EFDResult<()> {
+    let tmps: Vec<_> = (0..6).map(|_| arquivo_ficticio(100)).collect();
+    let files: Vec<PathBuf> = tmps.iter().map(|t| t.path().to_path_buf()).collect();
+    let pool = criar_pool_rayon(4, "teste_reserva")?;
+    let orcamento = 2 * estimar_ram(&files[0], RAM_POR_BYTE_EFD);
+
+    let ativos = AtomicUsize::new(0);
+    let pico_ativos = AtomicUsize::new(0);
+
+    processar_arquivos_em_paralelo(&files, &pool, plano(4, orcamento), |_, _| {
+        let agora = ativos.fetch_add(1, Ordering::SeqCst) + 1;
+        pico_ativos.fetch_max(agora, Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(30));
+        ativos.fetch_sub(1, Ordering::SeqCst);
+        Ok(())
+    })?;
+
+    assert!(pico_ativos.load(Ordering::SeqCst) <= 2);
+    Ok(())
+}
+
+#[test]
+fn arquivo_maior_que_o_orcamento_e_admitido_sozinho() {
+    com_tempo_limite(|| {
+        let portao = PortaoRam::new(10);
+        assert!(portao.tentar_admitir(1000).is_some());
+    });
+}
+
+#[test]
+fn xlsx_mensal_reserva_mais_ram_por_arquivo() {
+    let config = |xlsx_mensal| AppConfig {
+        stream: true,
+        xlsx_mensal,
+        ..Default::default()
+    };
+    assert!(
+        planejar_paralelismo(&config(true), &[]).ram_por_byte
+            > planejar_paralelismo(&config(false), &[]).ram_por_byte
+    );
 }

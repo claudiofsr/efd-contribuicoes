@@ -263,12 +263,10 @@ pub fn coletar_chaves(
     let pool = criar_pool_rayon(planejamento.threads_pool, "do modo --keys")?;
 
     let inicio = std::time::Instant::now();
-    let conjuntos = processar_arquivos_em_paralelo(
-        files,
-        &pool,
-        planejamento.arquivos_simultaneos,
-        |index, arquivo| chaves_do_arquivo(config, &multi, arquivo, index, total),
-    )?;
+    let conjuntos =
+        processar_arquivos_em_paralelo(files, &pool, planejamento, |index, arquivo| {
+            chaves_do_arquivo(config, &multi, arquivo, index, total)
+        })?;
 
     let mut chaves = BTreeSet::new();
     for mut parciais in conjuntos {

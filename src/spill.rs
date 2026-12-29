@@ -1,18 +1,17 @@
 //! Modo streaming (`--stream`): processa um número ilimitado de arquivos EFD
-//! com memória limitada.
+//! com memória limitada, gerando os mesmos arquivos do modo padrão.
 //!
-//! MAP (paralelo): para cada arquivo -> análise -> CSV de detalhe (`-p`) ->
-//! acumuladores (somas por chave) -> temporário `.agg` em `novo/spill` -> descarta tudo.
+//! MAP (paralelo): para cada arquivo -> análise -> acumuladores (somas por chave)
+//! -> temporário `.agg` em `novo/spill` -> descarta tudo.
 //!
-//! REDUCE: funde os acumuladores, aplica as etapas derivadas (`finalizar_*`)
-//! e escreve tabelas/Excel de consolidação (único por padrão, ou por CNPJ base
-//! se exceder a RAM disponível).
+//! REDUCE: funde os acumuladores e imprime as consolidações. Depois relê um
+//! arquivo por vez, na ordem global, acrescentando o detalhe ao CSV e ao Excel.
 //!
 //! Formato do `.agg`: linha 1 = cabeçalho JSON (curto); linha 2 = corpo JSON.
 //! As chaves de consolidação (`Keys` e `Chaves`) serializam sem perda diretamente.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::HashMap,
     fs::{self, File},
     io::{self, BufRead, BufReader, BufWriter, Write},
     path::{Path, PathBuf},
@@ -24,11 +23,10 @@ use indicatif::MultiProgress;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AppConfig, BUFFER_CAPACITY, DELIMITER_CHAR, DocsFiscais, EFDError, EFDResult, ExcelExtension,
-    ResultExt,
+    AppConfig, EFDError, EFDResult, ExcelEmFluxo, Informacoes, ResultExt,
     analyze_all::{
-        escrever_cabecalho, escrever_tabelas, finalizar_consolidacao, imprimir_resumo_periodo,
-        print_arquivos_selecionados, should_keep_record, write_csv,
+        Consolidacao, EscritorCsv, escrever_cabecalho, escrever_tabelas, finalizar_consolidacao,
+        imprimir_resumo_periodo, numerar_linhas, print_arquivos_selecionados, should_keep_record,
     },
     analyze_one_file,
     structures::{
@@ -36,10 +34,10 @@ use crate::{
         consolidacao_cst::{AcumuladoCST, Keys, Values, acumular_cst, mesclar_cst},
     },
     sysmem::{
-        PlanejamentoParalelo, criar_pool_rayon, formatar_bytes, orcamento_utilizavel,
-        planejar_paralelismo, processar_arquivos_em_paralelo, tamanho_do_arquivo,
+        PlanejamentoParalelo, criar_pool_rayon, planejar_paralelismo,
+        processar_arquivos_em_paralelo,
     },
-    write_xlsx, write_xlsx_com_progresso,
+    write_xlsx_com_progresso,
 };
 
 // ============================================================================
@@ -53,6 +51,8 @@ struct CabecalhoShard {
     mes: u32,
     /// Nº de documentos fiscais extraídos ANTES do filtro de saída (0 = ignorado).
     documentos: usize,
+    /// Nº de documentos que sobrevivem ao filtro de saída (linhas de detalhe).
+    selecionados: usize,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -125,7 +125,6 @@ fn nome_base(arquivo: &Path) -> String {
 
 struct CaminhosShard {
     agg: PathBuf,
-    csv: PathBuf,
     xlsx: PathBuf,
 }
 
@@ -133,7 +132,6 @@ fn caminhos_do_shard(spill_dir: &Path, arquivo: &Path) -> CaminhosShard {
     let base = nome_base(arquivo);
     CaminhosShard {
         agg: spill_dir.join(format!("{base}.agg")),
-        csv: spill_dir.join(format!("{base}.csv")),
         xlsx: spill_dir.join(format!("{base}.xlsx")),
     }
 }
@@ -171,7 +169,7 @@ fn limpar_spill(dir: &Path) -> io::Result<()> {
     for entrada in fs::read_dir(dir)? {
         let path = entrada?.path();
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        if path.is_file() && matches!(ext, "agg" | "csv" | "xlsx" | "tmp") {
+        if path.is_file() && matches!(ext, "agg" | "xlsx" | "tmp") {
             fs::remove_file(path)?;
         }
     }
@@ -179,12 +177,20 @@ fn limpar_spill(dir: &Path) -> io::Result<()> {
 }
 
 // ============================================================================
-// Planejamento delegado a crate::sysmem (90% RAM + pool CPU completo)
-// ============================================================================
-
-// ============================================================================
 // MAP: um arquivo
 // ============================================================================
+
+fn analisar(
+    multi: &MultiProgress,
+    arquivo: &Path,
+    index: usize,
+    total: usize,
+) -> EFDResult<Informacoes> {
+    analyze_one_file(multi, arquivo, index, total).map_loc(|error| EFDError::AnalyzeFileError {
+        source: Box::new(error),
+        arquivo: arquivo.to_path_buf(),
+    })
+}
 
 fn processar_arquivo(
     config: &AppConfig,
@@ -196,56 +202,34 @@ fn processar_arquivo(
 ) -> EFDResult<()> {
     let paths = caminhos_do_shard(spill_dir, arquivo);
 
-    let mut info = match analyze_one_file(multi, arquivo, index, total) {
-        Ok(info) => info,
-        Err(error) => {
-            return Err(EFDError::AnalyzeFileError {
-                source: Box::new(error),
-                arquivo: arquivo.to_path_buf(),
-            })
-            .loc();
-        }
-    };
-
+    let mut info = analisar(multi, arquivo, index, total)?;
     let documentos = info.all_docs.len();
-
-    // Numeração local ao arquivo; `concatenar_csv_global` a desloca para a numeração global.
-    for (j, doc) in info.all_docs.iter_mut().enumerate() {
-        doc.linhas = j + 2;
-    }
 
     // Acumuladores sobre TODAS as linhas (o filtro de saída vem depois).
     let cst = acumular_cst(&info.all_docs);
     let nat = acumular_natureza(&info.all_docs);
 
-    if documentos > 0 && (config.print_csv || config.xlsx_mensal) {
-        let consolidacao_mensal = if config.xlsx_mensal {
-            let consolidacao = finalizar_consolidacao(config, cst.clone(), nat.clone())?;
-            Some((consolidacao.cst, consolidacao.nat))
-        } else {
-            None
-        };
+    let selecionados = info
+        .all_docs
+        .iter()
+        .filter(|doc| should_keep_record(doc, config))
+        .count();
 
+    if documentos > 0 && config.xlsx_mensal {
+        let consolidacao = finalizar_consolidacao(config, cst.clone(), nat.clone())?;
         info.all_docs.retain(|doc| should_keep_record(doc, config));
+        numerar_linhas(&mut info.all_docs, 0);
 
-        if config.print_csv {
-            let tmp = paths.csv.with_extension("csv.tmp");
-            write_csv(&tmp, &info.all_docs)?;
-            fs::rename(&tmp, &paths.csv)?;
-        }
-
-        if let Some((consolidacao_cst, consolidacao_nat)) = consolidacao_mensal {
-            let tmp = paths.xlsx.with_extension("xlsx.tmp");
-            write_xlsx_com_progresso(
-                &tmp,
-                &info.all_docs,
-                &consolidacao_cst,
-                &consolidacao_nat,
-                config.memory_mode,
-                multi,
-            )?;
-            fs::rename(&tmp, &paths.xlsx)?;
-        }
+        let tmp = paths.xlsx.with_extension("xlsx.tmp");
+        write_xlsx_com_progresso(
+            &tmp,
+            &info.all_docs,
+            &consolidacao.cst,
+            &consolidacao.nat,
+            config.memory_mode,
+            multi,
+        )?;
+        fs::rename(&tmp, &paths.xlsx)?;
     }
 
     let cab = CabecalhoShard {
@@ -253,6 +237,7 @@ fn processar_arquivo(
         ano: info.periodo_de_apuracao.year(),
         mes: info.periodo_de_apuracao.month(),
         documentos,
+        selecionados,
     };
 
     let corpo = CorpoShard {
@@ -277,12 +262,9 @@ fn mapear(
     let pool = criar_pool_rayon(planejamento.threads_pool, "streaming")?;
 
     let inicio = Instant::now();
-    processar_arquivos_em_paralelo(
-        files,
-        &pool,
-        planejamento.arquivos_simultaneos,
-        |index, arquivo| processar_arquivo(config, spill_dir, &multi, arquivo, index, total),
-    )?;
+    processar_arquivos_em_paralelo(files, &pool, planejamento, |index, arquivo| {
+        processar_arquivo(config, spill_dir, &multi, arquivo, index, total)
+    })?;
     log::debug!(
         "MAP streaming: {} arquivos, {} simultâneo(s), {} threads Rayon, {:?}.",
         files.len(),
@@ -294,110 +276,56 @@ fn mapear(
 }
 
 // ============================================================================
-// REDUCE: por CNPJ base
+// REDUCE
 // ============================================================================
 
 struct ItemShard {
     index: usize,
     cab: CabecalhoShard,
     agg: PathBuf,
-    csv: PathBuf,
+    arquivo: PathBuf,
 }
 
-fn numero_de_linha(campo: &[u8]) -> io::Result<usize> {
-    std::str::from_utf8(campo)
-        .ok()
-        .and_then(|texto| texto.parse::<usize>().ok())
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!(
-                    "valor inválido na coluna \"Linhas\": {:?}",
-                    String::from_utf8_lossy(campo)
-                ),
-            )
-        })
-}
+/// Lê só a 1ª linha de cada `.agg` e devolve os arquivos com documentos na ordem
+/// do modo padrão: (cnpj base, ano, mês, ordem dos arquivos).
+fn listar_itens(spill_dir: &Path, files: &[PathBuf]) -> EFDResult<Vec<ItemShard>> {
+    let mut itens = Vec::with_capacity(files.len());
 
-/// CSV final único, BYTE A BYTE igual ao do modo global original:
-/// * mesma ordem das linhas: (cnpj, ano, mês, ordem dos arquivos);
-/// * mesmo formato (delimitador, aspas `NonNumeric`, cabeçalho);
-/// * coluna "Linhas" renumerada globalmente: cada arquivo é deslocado pelo nº de
-///   documentos (ANTES do filtro de saída) dos arquivos anteriores, como em
-///   `update_line_counter` (as linhas filtradas deixam "buracos" na numeração).
-///
-/// `itens` deve estar na ordem global. É erro faltar o CSV de algum arquivo.
-fn concatenar_csv_global(destino: &Path, itens: &[&ItemShard]) -> EFDResult<()> {
-    let cabecalho = DocsFiscais::header_record();
-
-    let col_linhas = cabecalho
-        .iter()
-        .position(|nome| nome == "Linhas")
-        .map_loc(|_| EFDError::Other("coluna \"Linhas\" ausente no cabeçalho".into()))?;
-
-    let arquivo = File::create(destino).map_err(|e| com_caminho(e, destino))?;
-    let buffer = BufWriter::with_capacity(BUFFER_CAPACITY, arquivo);
-
-    // Mesmas opções de `write_csv` (analyze_all.rs).
-    let mut saida = csv::WriterBuilder::new()
-        .delimiter(DELIMITER_CHAR as u8)
-        .has_headers(true)
-        .quote_style(csv::QuoteStyle::NonNumeric)
-        .from_writer(buffer);
-
-    saida.write_record(&cabecalho)?;
-
-    let mut deslocamento: usize = 0;
-    let mut registro = csv::ByteRecord::new();
-    let mut novo = csv::ByteRecord::new();
-    let mut linha_buf = String::with_capacity(16);
-
-    for item in itens {
-        let arquivo = File::open(&item.csv).map_err(|e| com_caminho(e, &item.csv))?;
-
-        // has_headers(true): o cabeçalho de cada CSV por arquivo é descartado.
-        let mut leitor = csv::ReaderBuilder::new()
-            .delimiter(DELIMITER_CHAR as u8)
-            .has_headers(true)
-            .from_reader(BufReader::with_capacity(BUFFER_CAPACITY, arquivo));
-
-        while leitor.read_byte_record(&mut registro)? {
-            novo.clear();
-            for (i, campo) in registro.iter().enumerate() {
-                if i == col_linhas {
-                    let global = numero_de_linha(campo)? + deslocamento;
-                    linha_buf.clear();
-                    let _ = std::fmt::Write::write_fmt(&mut linha_buf, format_args!("{global}"));
-                    novo.push_field(linha_buf.as_bytes());
-                } else {
-                    novo.push_field(campo);
-                }
-            }
-            saida.write_byte_record(&novo)?;
+    for (index, arquivo) in files.iter().enumerate() {
+        let agg = caminhos_do_shard(spill_dir, arquivo).agg;
+        let cab = ler_cabecalho(&agg).map_loc(|_| {
+            EFDError::Other(format!("temporário ausente ou inválido: {}", agg.display()))
+        })?;
+        if cab.documentos > 0 {
+            itens.push(ItemShard {
+                index,
+                cab,
+                agg,
+                arquivo: arquivo.clone(),
+            });
         }
-
-        deslocamento += item.cab.documentos;
     }
 
-    saida.flush()?;
-    Ok(())
+    itens.sort_by(|a, b| {
+        (&a.cab.cnpj_base, a.cab.ano, a.cab.mes, a.index).cmp(&(
+            &b.cab.cnpj_base,
+            b.cab.ano,
+            b.cab.mes,
+            b.index,
+        ))
+    });
+
+    Ok(itens)
 }
 
-/// Estimativa HEURÍSTICA: RAM ~ tamanho dos .agg (JSON) x fator. O JSON repete
-/// nomes de campos e grava decimais como texto (maior que a RAM por chave), mas
-/// `finalizar_*` cria vários mapas derivados e tabelas de texto. Calibre no 1º lote.
-const AGG_RAM_FACTOR: f64 = 6.0;
-
-/// Funde os checkpoints de `itens` (já na ordem global), finaliza a consolidação
-/// e escreve Excel em `dir_saida`. O texto enviado a `write` reproduz o do modo
-/// normal: por arquivo (cabeçalho, mensagens e tabelas), resumo do período e,
-/// com mais de um arquivo, as tabelas globais.
+/// Funde os checkpoints de `itens` (já na ordem global) e finaliza a consolidação.
+/// O texto enviado a `write` reproduz o do modo padrão: por arquivo (cabeçalho,
+/// mensagens e tabelas), resumo do período e, com mais de um arquivo, as globais.
 fn consolidar_itens(
     config: &AppConfig,
-    itens: &[&ItemShard],
-    dir_saida: &Path,
+    itens: &[ItemShard],
     write: &mut dyn Write,
-) -> EFDResult<()> {
+) -> EFDResult<Consolidacao> {
     let mut cst: AcumuladoCST = HashMap::new();
     let mut nat = AcumuladoNatureza::default();
     let mut periodos: Vec<NaiveDate> = Vec::with_capacity(itens.len());
@@ -417,7 +345,7 @@ fn consolidar_itens(
         let cst_arquivo: AcumuladoCST = corpo.cst.into_iter().collect();
         let nat_arquivo: AcumuladoNatureza = corpo.nat.into();
 
-        // Consolidação individual por arquivo (sempre impressa, como no modo normal).
+        // Consolidação individual por arquivo (sempre impressa, como no modo padrão).
         let consolidacao =
             finalizar_consolidacao(config, cst_arquivo.clone(), nat_arquivo.clone())?;
         escrever_tabelas(write, &consolidacao)?;
@@ -434,120 +362,75 @@ fn consolidar_itens(
 
     let consolidacao = finalizar_consolidacao(config, cst, nat)?;
 
-    // Tabelas globais somente com mais de um arquivo (como no modo normal).
+    // Tabelas globais somente com mais de um arquivo (como no modo padrão).
     if itens.len() > 1 {
         escrever_tabelas(write, &consolidacao)?;
     }
 
-    fs::create_dir_all(dir_saida)?;
-
-    if !config.no_excel {
-        let path_xlsx = dir_saida.join(&config.base_name).with_extension("xlsx");
-        writeln!(write, "Write Excel xlsx file: {:?}\n", path_xlsx.display())?;
-
-        // Somente as abas de consolidação: o detalhe fica nos CSV por arquivo.
-        write_xlsx(
-            &path_xlsx,
-            &[],
-            &consolidacao.cst,
-            &consolidacao.nat,
-            config.memory_mode,
-        )?;
-    }
-
-    Ok(())
+    Ok(consolidacao)
 }
 
-/// Checagem definitiva (exata nos .agg, heurística no fator): decide entre
-/// consolidação global única ou fallback automático por CNPJ base.
-fn cabe_no_orcamento_global(config: &AppConfig, itens: &[&ItemShard]) -> bool {
-    let bytes_agg: u64 = itens.iter().map(|i| tamanho_do_arquivo(&i.agg)).sum();
-    let estimado = (bytes_agg as f64 * AGG_RAM_FACTOR) as u64;
-    let orcamento = orcamento_utilizavel(config);
-
-    log::debug!(
-        "Consolidação global: {} checkpoints ({} em disco); RAM estimada {}; \
-         orçamento {} (estimativa heurística, fator {AGG_RAM_FACTOR}).",
-        itens.len(),
-        formatar_bytes(bytes_agg),
-        formatar_bytes(estimado),
-        formatar_bytes(orcamento)
-    );
-
-    if estimado > orcamento {
-        log::warn!(
-            "RAM estimada para consolidação global ({}) excede o orçamento ({}): \
-             gerando um Excel por CNPJ base (fallback automático).",
-            formatar_bytes(estimado),
-            formatar_bytes(orcamento)
-        );
-        return false;
-    }
-
-    true
-}
-
-fn consolidar_por_cnpj(
+/// Grava o Excel e o CSV do modo padrão mantendo um único arquivo EFD em RAM.
+fn gravar_saidas(
     config: &AppConfig,
     spill_dir: &Path,
-    files: &[PathBuf],
+    itens: &[ItemShard],
+    consolidacao: &Consolidacao,
+    planejamento: PlanejamentoParalelo,
     write: &mut dyn Write,
 ) -> EFDResult<()> {
-    // 1. Agrupar temporários por CNPJ base (lê só a 1a linha de cada .agg).
-    let mut grupos: BTreeMap<String, Vec<ItemShard>> = BTreeMap::new();
+    let path_xlsx = config.path_xlsx();
+    let path_csv = config.path_csv();
+    if !config.no_excel {
+        writeln!(write, "Write Excel xlsx file: {:?}\n", path_xlsx.display())?;
+    }
+    if config.print_csv {
+        writeln!(write, "Write csv file: {:?}\n", path_csv.display())?;
+    }
+    if config.no_excel && !config.print_csv {
+        return Ok(());
+    }
 
-    for (index, arquivo) in files.iter().enumerate() {
-        let paths = caminhos_do_shard(spill_dir, arquivo);
-        let Some(cab) = ler_cabecalho(&paths.agg) else {
-            log::warn!("Sem arquivo temporário para {}", arquivo.display());
-            continue;
-        };
-        if cab.documentos == 0 {
-            continue;
+    let total_linhas = itens.iter().map(|item| item.cab.selecionados).sum();
+    let mut excel = (!config.no_excel)
+        .then(|| ExcelEmFluxo::criar(&path_xlsx, total_linhas, config.memory_mode, spill_dir))
+        .transpose()?;
+    let mut csv = config
+        .print_csv
+        .then(|| EscritorCsv::criar(&path_csv))
+        .transpose()?;
+
+    let pool = criar_pool_rayon(planejamento.threads_pool, "streaming (saídas)")?;
+    let multi = MultiProgress::new();
+    let mut deslocamento = 0;
+
+    for (n, item) in itens.iter().enumerate() {
+        let mut info = pool.install(|| analisar(&multi, &item.arquivo, n, itens.len()))?;
+        if info.all_docs.len() != item.cab.documentos {
+            return Err(EFDError::Other(format!(
+                "arquivo alterado durante o processamento: {}",
+                item.arquivo.display()
+            )));
         }
-        grupos
-            .entry(cab.cnpj_base.clone())
-            .or_default()
-            .push(ItemShard {
-                index,
-                cab,
-                agg: paths.agg,
-                csv: paths.csv,
-            });
-    }
 
-    // Mesma ordem do modo global: (cnpj, ano, mês), estável pela ordem dos arquivos.
-    for itens in grupos.values_mut() {
-        itens.sort_by_key(|i| (i.cab.ano, i.cab.mes, i.index));
-    }
+        info.all_docs.retain(|doc| should_keep_record(doc, config));
+        numerar_linhas(&mut info.all_docs, deslocamento);
+        deslocamento += info.all_docs.len();
 
-    let total_grupos = grupos.len();
-    let todos: Vec<&ItemShard> = grupos.values().flatten().collect();
-
-    if cabe_no_orcamento_global(config, &todos) {
-        // 2a. Padrão: uma única consolidação (idêntica ao modo global original).
-        consolidar_itens(config, &todos, &config.output_dir, write)?;
-    } else {
-        // 2b. Fallback por falta de RAM: um CNPJ por vez (O(chaves de um CNPJ)).
-        for (cnpj, itens) in &grupos {
-            writeln!(write, "CNPJ base {cnpj}: {} arquivos\n", itens.len())?;
-            let refs: Vec<&ItemShard> = itens.iter().collect();
-            let dir_cnpj = config.output_dir.join(cnpj);
-            consolidar_itens(config, &refs, &dir_cnpj, write)?;
+        if let Some(csv) = csv.as_mut() {
+            pool.install(|| csv.escrever(&info.all_docs))?;
+        }
+        if let Some(excel) = excel.as_mut() {
+            excel.escrever(&info.all_docs)?;
         }
     }
 
-    if config.print_csv && config.concat_csv {
-        let destino = config.path_csv();
-        writeln!(write, "Write csv file: {:?}\n", destino.display())?;
-        concatenar_csv_global(&destino, &todos)?;
+    if let Some(excel) = excel {
+        excel.concluir(&consolidacao.cst, &consolidacao.nat)?;
     }
-
-    log::debug!(
-        "Modo streaming concluído: {total_grupos} CNPJ base. CSV por arquivo em: {}",
-        spill_dir.display()
-    );
-
+    if let Some(csv) = csv {
+        csv.concluir()?;
+    }
     Ok(())
 }
 
@@ -567,7 +450,7 @@ pub(crate) fn executar_streaming(config: &AppConfig, write: &mut dyn Write) -> E
     let files: &[PathBuf] = &config.all_files;
     let planejamento = planejar_paralelismo(config, files);
 
-    // Mesmo texto inicial do modo normal (lista dos arquivos selecionados).
+    // Mesmo texto inicial do modo padrão (lista dos arquivos selecionados).
     print_arquivos_selecionados(files, write)?;
 
     log::debug!(
@@ -579,7 +462,17 @@ pub(crate) fn executar_streaming(config: &AppConfig, write: &mut dyn Write) -> E
     );
 
     mapear(config, &spill_dir, files, planejamento)?;
-    consolidar_por_cnpj(config, &spill_dir, files, write)
+
+    let itens = listar_itens(&spill_dir, files)?;
+    let consolidacao = consolidar_itens(config, &itens, write)?;
+    gravar_saidas(
+        config,
+        &spill_dir,
+        &itens,
+        &consolidacao,
+        planejamento,
+        write,
+    )
 }
 
 //----------------------------------------------------------------------------//

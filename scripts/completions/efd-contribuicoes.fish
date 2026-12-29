@@ -4,7 +4,6 @@ low-memory\t'Estruturas compactas com textos compartilhados: pouca RAM'
 in-memory\t'Monta as abas em paralelo na memória: mais rápido, usa mais RAM'"
 complete -c efd-contribuicoes -s y -l keys-lines -d 'Separa as chaves por tipo, com até N linhas por arquivo (requer `-k`)' -r
 complete -c efd-contribuicoes -s j -l jobs -d 'Limita o número de workers paralelos (padrão: número de CPUs)' -r
-complete -c efd-contribuicoes -l mem-factor -d 'Estimativa do pico de RAM: tamanho do arquivo × F' -r
 complete -c efd-contribuicoes -s g -l generate -d 'Imprime o script de autocompletar do shell indicado' -r -f -a "bash\t''
 elvish\t''
 fish\t''
@@ -19,7 +18,6 @@ complete -c efd-contribuicoes -s n -l no-excel -d 'Não gera a planilha Excel'
 complete -c efd-contribuicoes -s k -l keys -d 'Grava somente as chaves de acesso dos documentos fiscais (requer `-r`)'
 complete -c efd-contribuicoes -s s -l stream -d 'Processa os arquivos com uso limitado de RAM'
 complete -c efd-contribuicoes -l xlsx-mensal -d 'Gera um Excel completo por arquivo EFD em `novo/spill` (requer `-s`)'
-complete -c efd-contribuicoes -l concat-csv -d 'Gera o CSV final único (requer `-s` e `-p`)'
 complete -c efd-contribuicoes -s c -l clear-terminal -d 'Limpa a tela do terminal antes da análise'
 complete -c efd-contribuicoes -s d -l debug -d 'Exibe mensagens de depuração'
 complete -c efd-contribuicoes -s X -l exemplos -d 'Exibe exemplos típicos e completos de uso (dados fictícios)'

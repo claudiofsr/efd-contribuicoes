@@ -243,7 +243,6 @@ fn modo_padrao_e_streaming_produzem_mesma_saida_com_multiplos_cnpjs_e_periodos()
         print_csv: true,
         no_excel: true,
         stream: true,
-        concat_csv: true,
         jobs: Some(2),
         ..Default::default()
     };

@@ -1,5 +1,6 @@
 use super::*;
-use crate::sysmem::{GIB, KIB, MIB};
+use crate::ExcelMemoryMode;
+use crate::sysmem::{GIB, KIB, MIB, formatar_bytes};
 use crate::{
     CodigoSituacaoTributaria, TipoDeOperacao,
     structures::{
@@ -9,6 +10,7 @@ use crate::{
 };
 use indicatif::ProgressDrawTarget;
 use rust_decimal_macros::dec;
+use std::{collections::BTreeMap, io::Read};
 
 const TIPOS: [TipoDeOperacao; 7] = [
     TipoDeOperacao::Entrada,
@@ -111,50 +113,61 @@ fn acumuladores_fundidos_equivalem_a_consolidacao_global() -> EFDResult<()> {
     Ok(())
 }
 
-/// O CSV concatenado do modo --stream deve ser IDÊNTICO ao do modo global.
-/// O mesmo arquivo é usado duas vezes para exercitar o deslocamento de "Linhas".
+/// Partes internas do XLSX, sem `docProps` (que registra o instante da geração).
+fn partes_do_xlsx(path: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut zip = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
+    (0..zip.len())
+        .filter_map(|i| {
+            let mut parte = zip.by_index(i).unwrap();
+            let nome = parte.name().unwrap().into_owned();
+            let mut bytes = Vec::new();
+            parte.read_to_end(&mut bytes).unwrap();
+            (!nome.starts_with("docProps/")).then_some((nome, bytes))
+        })
+        .collect()
+}
+
+/// Regressão: `--stream` gerava um Excel sem as abas de detalhe e só gravava o
+/// CSV final com uma opção extra. O mesmo arquivo duas vezes exercita a junção das
+/// larguras e o deslocamento da coluna "Linhas".
 #[test]
-fn csv_concatenado_e_identico_ao_modo_global() -> EFDResult<()> {
-    let base = std::env::temp_dir().join(format!("efd_spill_test_{}", std::process::id()));
-    let dir_global = base.join("global");
-    let dir_stream = base.join("stream");
-    fs::create_dir_all(&dir_global)?;
-    fs::create_dir_all(&dir_stream)?;
-
+fn stream_gera_os_mesmos_arquivos_do_modo_padrao() -> EFDResult<()> {
+    let base = tempfile::tempdir()?;
     let arquivo = PathBuf::from("examples/efd_data_random");
-    let ambos = vec![arquivo.clone(), arquivo];
 
-    let global = AppConfig {
-        all_files: ambos.clone(),
-        output_dir: dir_global,
-        print_csv: true,
-        no_excel: true,
-        ..Default::default()
-    };
-    let stream = AppConfig {
-        all_files: ambos,
-        output_dir: dir_stream,
-        print_csv: true,
-        no_excel: true,
-        stream: true,
-        concat_csv: true,
-        jobs: Some(1),
-        ..Default::default()
-    };
+    for memory_mode in [ExcelMemoryMode::LowMemory, ExcelMemoryMode::ConstantMemory] {
+        for operacoes_de_creditos in [false, true] {
+            let executar = |stream: bool| -> EFDResult<(AppConfig, String)> {
+                let config = AppConfig {
+                    all_files: vec![arquivo.clone(), arquivo.clone()],
+                    output_dir: base.path().join(format!("{stream}")),
+                    print_csv: true,
+                    memory_mode,
+                    operacoes_de_creditos,
+                    stream,
+                    // Arquivo repetido: um worker, pois ambos usam o mesmo `.agg`.
+                    jobs: Some(1),
+                    ..Default::default()
+                };
+                let mut log: Vec<u8> = Vec::new();
+                crate::executar_programa(&config, &mut log)?;
+                let texto = String::from_utf8_lossy(&log)
+                    .replace(&config.output_dir.display().to_string(), "");
+                Ok((config, texto))
+            };
 
-    let mut log: Vec<u8> = Vec::new();
-    crate::executar_programa(&global, &mut log)?;
-    crate::executar_programa(&stream, &mut log)?;
+            let (padrao, texto_padrao) = executar(false)?;
+            let (stream, texto_stream) = executar(true)?;
 
-    let csv_global = fs::read(global.path_csv())?;
-    let csv_stream = fs::read(stream.path_csv())?;
-    let _ = fs::remove_dir_all(&base);
-
-    assert!(!csv_global.is_empty());
-    assert!(
-        csv_global == csv_stream,
-        "o CSV do modo streaming difere do CSV do modo global"
-    );
+            assert_eq!(texto_padrao, texto_stream);
+            assert_eq!(fs::read(padrao.path_csv())?, fs::read(stream.path_csv())?);
+            assert_eq!(
+                partes_do_xlsx(&padrao.path_xlsx()),
+                partes_do_xlsx(&stream.path_xlsx()),
+                "{memory_mode:?}, -o: {operacoes_de_creditos}"
+            );
+        }
+    }
 
     Ok(())
 }
@@ -171,7 +184,6 @@ fn nome_base_e_estavel_e_distingue_caminhos() {
 #[test]
 fn planejamento_usa_limite_de_90_por_cento_da_ram() {
     assert_eq!(crate::sysmem::FRACAO_MAX_RAM_DISPONIVEL, 0.90);
-    assert_eq!(AGG_RAM_FACTOR, 6.0);
 
     let mut arquivo = tempfile::NamedTempFile::new().unwrap();
     arquivo.write_all(&[b'x'; 100]).unwrap();
@@ -209,6 +221,7 @@ fn cabecalho_shard_preserva_raiz_cnpj_alfanumerica() {
         ano: 2026,
         mes: 7,
         documentos: 1,
+        selecionados: 1,
     };
     let json = serde_json::to_string(&cabecalho).unwrap();
     let restaurado: CabecalhoShard = serde_json::from_str(&json).unwrap();
@@ -221,37 +234,6 @@ fn formatar_bytes_escolhe_unidade_adequada() {
     assert_eq!(formatar_bytes(2 * KIB), "2.0 KiB");
     assert_eq!(formatar_bytes(5 * MIB / 2), "2.50 MiB");
     assert_eq!(formatar_bytes(3 * GIB / 2), "1.50 GiB");
-}
-
-#[test]
-fn fallback_por_cnpj_quando_excede_orcamento() {
-    let mut tmp = tempfile::NamedTempFile::new().unwrap();
-    tmp.write_all(&[b'x'; 100]).unwrap();
-    tmp.flush().unwrap();
-
-    let item = ItemShard {
-        index: 0,
-        cab: CabecalhoShard {
-            cnpj_base: "12345678".into(),
-            ano: 2024,
-            mes: 1,
-            documentos: 1,
-        },
-        agg: tmp.path().to_path_buf(),
-        csv: PathBuf::new(),
-    };
-
-    let config_pequeno = AppConfig {
-        max_ram_bytes: 100,
-        ..Default::default()
-    };
-    assert!(!cabe_no_orcamento_global(&config_pequeno, &[&item]));
-
-    let config_grande = AppConfig {
-        max_ram_bytes: 1000,
-        ..Default::default()
-    };
-    assert!(cabe_no_orcamento_global(&config_grande, &[&item]));
 }
 
 #[test]
@@ -281,7 +263,7 @@ fn xlsx_mensal_e_gerado_no_spill_e_limpo_por_limpar_spill() -> EFDResult<()> {
     );
     assert!(
         !config.path_xlsx().exists(),
-        "-n não deve gerar Excel consolidado"
+        "-n não deve gerar o Excel principal"
     );
 
     limpar_spill(&config.spill_dir())?;
@@ -344,5 +326,110 @@ fn agg_e_byte_a_byte_identico_entre_duas_execucoes() -> EFDResult<()> {
         bytes[0], bytes[1],
         "o .agg deve ser estável entre execuções"
     );
+    Ok(())
+}
+
+/// Regressão: os temporários dos Excel iam para o diretório do sistema, que pode
+/// residir em RAM (tmpfs). O teste se reexecuta com um `TMPDIR` inexistente.
+#[test]
+fn excel_nao_depende_do_diretorio_temporario_do_sistema() -> EFDResult<()> {
+    const FILHO: &str = "EFD_TESTE_SEM_TMP";
+
+    if std::env::var_os(FILHO).is_none() {
+        let saida = std::process::Command::new(std::env::current_exe()?)
+            .arg("excel_nao_depende_do_diretorio_temporario_do_sistema")
+            .env(FILHO, "1")
+            .env("TMPDIR", "/diretorio/inexistente")
+            .output()?;
+        let texto = String::from_utf8_lossy(&saida.stdout);
+        assert!(
+            saida.status.success() && texto.contains("1 passed"),
+            "{texto}"
+        );
+        return Ok(());
+    }
+
+    let base = tempfile::tempdir_in(".")?;
+    for stream in [false, true] {
+        for memory_mode in [
+            ExcelMemoryMode::LowMemory,
+            ExcelMemoryMode::ConstantMemory,
+            ExcelMemoryMode::InMemory,
+        ] {
+            let config = AppConfig {
+                all_files: vec![PathBuf::from("examples/efd_data_random")],
+                output_dir: base.path().join(format!("{stream}")),
+                memory_mode,
+                stream,
+                xlsx_mensal: stream,
+                ..Default::default()
+            };
+            crate::executar_programa(&config, &mut Vec::new())?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Valores da coluna "Linhas" do CSV.
+fn coluna_linhas(path: &Path) -> Vec<usize> {
+    let mut leitor = csv::ReaderBuilder::new()
+        .delimiter(crate::DELIMITER_CHAR as u8)
+        .from_path(path)
+        .unwrap();
+    let coluna = leitor.headers().unwrap().iter().position(|h| h == "Linhas");
+    leitor
+        .records()
+        .map(|registro| registro.unwrap()[coluna.unwrap()].parse().unwrap())
+        .collect()
+}
+
+/// Regressão: os filtros deixavam "buracos" na coluna "Linhas".
+#[test]
+fn coluna_linhas_e_continua_apos_filtros() -> EFDResult<()> {
+    let base = tempfile::tempdir()?;
+    let arquivo = PathBuf::from("examples/efd_data_random");
+    let mut totais = Vec::new();
+
+    for (excluir_saidas, operacoes_de_creditos) in
+        [(false, false), (true, false), (false, true), (true, true)]
+    {
+        for arquivos in [1, 2] {
+            let executar = |stream: bool| -> EFDResult<AppConfig> {
+                let config = AppConfig {
+                    all_files: vec![arquivo.clone(); arquivos],
+                    output_dir: base.path().join(format!("{stream}")),
+                    print_csv: true,
+                    excluir_saidas,
+                    operacoes_de_creditos,
+                    stream,
+                    xlsx_mensal: stream,
+                    jobs: Some(1),
+                    ..Default::default()
+                };
+                crate::executar_programa(&config, &mut Vec::new())?;
+                Ok(config)
+            };
+
+            let padrao = executar(false)?;
+            let stream = executar(true)?;
+
+            let linhas = coluna_linhas(&padrao.path_csv());
+            let esperadas: Vec<usize> = (2..linhas.len() + 2).collect();
+            assert_eq!(linhas, esperadas);
+            assert_eq!(coluna_linhas(&stream.path_csv()), esperadas);
+            totais.push(linhas.len());
+
+            // Cada Excel mensal reinicia em 2: igual ao padrão de um só arquivo.
+            if arquivos == 1 {
+                let mensal = caminhos_do_shard(&stream.spill_dir(), &arquivo).xlsx;
+                assert_eq!(partes_do_xlsx(&mensal), partes_do_xlsx(&padrao.path_xlsx()));
+            }
+        }
+    }
+
+    // Os filtros precisam remover linhas para o teste ter efeito.
+    assert!(totais.iter().min() < totais.iter().max());
+    assert!(totais[2] < totais[0], "{totais:?}");
     Ok(())
 }

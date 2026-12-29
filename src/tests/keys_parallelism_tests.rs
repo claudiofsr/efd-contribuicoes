@@ -12,6 +12,8 @@ fn coletar_chaves_sem_arquivos_retorna_conjunto_vazio() {
     let plan = PlanejamentoParalelo {
         threads_pool: 2,
         arquivos_simultaneos: 1,
+        orcamento_ram: u64::MAX,
+        ram_por_byte: 1,
     };
     let chaves = coletar_chaves(&config, plan).unwrap();
     assert!(chaves.is_empty());

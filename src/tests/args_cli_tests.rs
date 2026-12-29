@@ -9,10 +9,6 @@ fn verify_cli() {
 
 #[test]
 fn dependencias_de_flags_no_cli() {
-    assert!(Arguments::try_parse_from(["efd", "-r", "1", "-s", "--concat-csv"]).is_err());
-    assert!(Arguments::try_parse_from(["efd", "-r", "1", "-p", "--concat-csv"]).is_err());
-    assert!(Arguments::try_parse_from(["efd", "-r", "1", "-s", "-p", "--concat-csv"]).is_ok());
-
     assert!(Arguments::try_parse_from(["efd", "-f"]).is_ok());
     assert!(Arguments::try_parse_from(["efd", "-r", "1", "4"]).is_ok());
     assert!(Arguments::try_parse_from(["efd", "-r", "1", "4", "-s"]).is_ok());
@@ -116,7 +112,6 @@ fn help_omite_exemplos_e_flag_exemplos_exibe_casos_completos() {
         "EXEMPLOS TÍPICOS E COMPLETOS DE USO (dados fictícios)",
         "-kyor 1 3",
         "-y 5000",
-        "--concat-csv",
         "constant-memory",
         "join_with_assignments",
     ] {

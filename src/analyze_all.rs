@@ -18,7 +18,10 @@ use crate::{
             AcumuladoCST, ConsolidacaoCST, acumular_cst, finalizar_cst, mesclar_cst,
         },
     },
-    sysmem::{criar_pool_rayon, planejar_paralelismo, processar_arquivos_em_paralelo},
+    sysmem::{
+        PlanejamentoParalelo, criar_pool_rayon, planejar_paralelismo,
+        processar_arquivos_em_paralelo,
+    },
     write_xlsx,
 };
 
@@ -46,10 +49,10 @@ pub fn executar_programa(config: &AppConfig, write: &mut dyn Write) -> EFDResult
     );
 
     let (all_lines, consolidacao_cst, consolidacao_nat) =
-        analyze_all_files(config, write, &pool, planejamento.arquivos_simultaneos)?;
+        analyze_all_files(config, write, &pool, planejamento)?;
 
     // Sem flags de filtro, evita alocar e mover para um segundo Vec<DocsFiscais>.
-    let filtered_lines: Vec<DocsFiscais> =
+    let mut filtered_lines: Vec<DocsFiscais> =
         if !config.excluir_saidas && !config.operacoes_de_creditos {
             all_lines
         } else {
@@ -60,6 +63,7 @@ pub fn executar_programa(config: &AppConfig, write: &mut dyn Write) -> EFDResult
                     .collect()
             })
         };
+    pool.install(|| numerar_linhas(&mut filtered_lines, 0));
 
     let path_csv = config.path_csv();
     let path_xlsx = config.path_xlsx();
@@ -211,7 +215,7 @@ fn analyze_all_files(
     config: &AppConfig,
     write: &mut dyn Write,
     pool: &rayon::ThreadPool,
-    arquivos_simultaneos: usize,
+    planejamento: PlanejamentoParalelo,
 ) -> EFDResult<(
     Vec<DocsFiscais>,
     Vec<ConsolidacaoCST>,
@@ -225,11 +229,8 @@ fn analyze_all_files(
 
     // Parsing, análise e acumulação por arquivo: uma única varredura de `all_docs`.
     let inicio_analise = std::time::Instant::now();
-    let mut analisados: Vec<ArquivoAnalisado> = processar_arquivos_em_paralelo(
-        arquivos_efd,
-        pool,
-        arquivos_simultaneos,
-        |index, arquivo| {
+    let mut analisados: Vec<ArquivoAnalisado> =
+        processar_arquivos_em_paralelo(arquivos_efd, pool, planejamento, |index, arquivo| {
             let info = analyze_one_file(&multiprogressbar, arquivo, index, total_files_count)
                 .map_loc(|error| EFDError::AnalyzeFileError {
                     source: Box::new(error),
@@ -248,11 +249,10 @@ fn analyze_all_files(
                 cst,
                 nat,
             }))
-        },
-    )?
-    .into_iter()
-    .flatten()
-    .collect();
+        })?
+        .into_iter()
+        .flatten()
+        .collect();
     log::debug!(
         "Análise de {} arquivos: {:?}.",
         total_files_count,
@@ -298,8 +298,7 @@ fn analyze_all_files(
         )?;
         let consolidacao = pool.install(|| finalizar_consolidacao(config, item.cst, item.nat))?;
         escrever_tabelas(write, &consolidacao)?;
-        let mut all_data = item.info.all_docs;
-        pool.install(|| update_line_counter(&mut all_data));
+        let all_data = item.info.all_docs;
         return Ok((all_data, consolidacao.cst, consolidacao.nat));
     }
 
@@ -335,8 +334,6 @@ fn analyze_all_files(
     let consolidacao = pool.install(|| finalizar_consolidacao(config, cst_global, nat_global))?;
     escrever_tabelas(write, &consolidacao)?;
 
-    pool.install(|| update_line_counter(&mut all_data));
-
     Ok((all_data, consolidacao.cst, consolidacao.nat))
 }
 
@@ -359,14 +356,12 @@ pub(crate) fn escrever_cabecalho(
 // Funções Auxiliares (Helpers Funcionais)
 // ============================================================================
 
-/// Atualizar globalmente o contador de nº das linhas
-fn update_line_counter(all_lines: &mut [DocsFiscais]) {
-    all_lines
-        .par_iter_mut() // rayon: parallel iterator
-        .enumerate()
-        .for_each(|(j, docs_fiscais)| {
-            docs_fiscais.linhas = j + 2;
-        });
+/// Coluna "Linhas": contagem contínua a partir de 2 sobre os documentos já
+/// filtrados; `deslocamento` é o total gravado pelos lotes anteriores.
+pub(crate) fn numerar_linhas(docs: &mut [DocsFiscais], deslocamento: usize) {
+    docs.par_iter_mut().enumerate().for_each(|(j, doc)| {
+        doc.linhas = deslocamento + j + 2;
+    });
 }
 
 pub(crate) fn print_arquivos_selecionados(
@@ -462,53 +457,59 @@ fn formatar_chunk_csv(chunk: &[DocsFiscais]) -> EFDResult<Vec<u8>> {
     wtr.into_inner().map_err(|e| EFDError::Io(e.into_error()))
 }
 
-/// Imprimir CSV com formatação paralela em ondas (~80 MiB de buffer máx.) e IO bufferizado.
+/// CSV gravado em lotes sucessivos: fonte única dos modos padrão e `--stream`.
+/// Formatação paralela em ondas (~80 MiB de buffer máx.) e IO bufferizado.
+pub(crate) struct EscritorCsv {
+    saida: BufWriter<File>,
+}
+
+impl EscritorCsv {
+    /// Cria o arquivo e grava o cabeçalho.
+    pub(crate) fn criar(path_csv: &Path) -> EFDResult<Self> {
+        let file = File::create(path_csv).map_loc(|e| EFDError::InOut {
+            source: e,
+            path: path_csv.to_path_buf(),
+        })?;
+        let mut saida = BufWriter::with_capacity(BUFFER_CAPACITY, file);
+
+        let mut cabecalho = csv::WriterBuilder::new()
+            .delimiter(DELIMITER_CHAR as u8)
+            .quote_style(csv::QuoteStyle::NonNumeric)
+            .from_writer(&mut saida);
+        cabecalho.write_record(&DocsFiscais::header_record())?;
+        cabecalho.flush()?;
+        drop(cabecalho);
+
+        Ok(Self { saida })
+    }
+
+    pub(crate) fn escrever(&mut self, data: &[DocsFiscais]) -> EFDResult<()> {
+        const CSV_CHUNK_ROWS: usize = 4_096;
+        const CSV_WAVE_ROWS: usize = 131_072;
+
+        for wave in data.chunks(CSV_WAVE_ROWS) {
+            let buffers = wave
+                .par_chunks(CSV_CHUNK_ROWS)
+                .map(formatar_chunk_csv)
+                .collect::<EFDResult<Vec<Vec<u8>>>>()?;
+
+            for chunk_bytes in buffers {
+                self.saida.write_all(&chunk_bytes)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn concluir(mut self) -> EFDResult<()> {
+        self.saida.flush()?;
+        Ok(())
+    }
+}
+
 pub(crate) fn write_csv(path_csv: &Path, data: &[DocsFiscais]) -> EFDResult<()> {
-    const CSV_CHUNK_ROWS: usize = 4_096;
-    const CSV_WAVE_ROWS: usize = 131_072;
-
-    let file = File::create(path_csv).map_loc(|e| EFDError::InOut {
-        source: e,
-        path: path_csv.to_path_buf(),
-    })?;
-
-    let mut writer = BufWriter::with_capacity(BUFFER_CAPACITY, file);
-
-    let mut header_wtr = csv::WriterBuilder::new()
-        .delimiter(DELIMITER_CHAR as u8)
-        .has_headers(true)
-        .quote_style(csv::QuoteStyle::NonNumeric)
-        .from_writer(&mut writer);
-    let header_names = DocsFiscais::header_record();
-    header_wtr.write_record(&header_names)?;
-
-    if data.len() < CSV_CHUNK_ROWS * 2 {
-        let mut record = csv::StringRecord::new();
-        let mut buf = String::with_capacity(128);
-        for doc in data {
-            doc.preencher_registro_csv(&mut record, &mut buf);
-            header_wtr.write_record(&record)?;
-        }
-        header_wtr.flush()?;
-        return Ok(());
-    }
-
-    header_wtr.flush()?;
-    drop(header_wtr);
-
-    for wave in data.chunks(CSV_WAVE_ROWS) {
-        let buffers = wave
-            .par_chunks(CSV_CHUNK_ROWS)
-            .map(formatar_chunk_csv)
-            .collect::<EFDResult<Vec<Vec<u8>>>>()?;
-
-        for chunk_bytes in buffers {
-            writer.write_all(&chunk_bytes)?;
-        }
-    }
-
-    writer.flush()?;
-    Ok(())
+    let mut csv = EscritorCsv::criar(path_csv)?;
+    csv.escrever(data)?;
+    csv.concluir()
 }
 
 //----------------------------------------------------------------------------//

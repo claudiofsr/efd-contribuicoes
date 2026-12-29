@@ -64,9 +64,6 @@ pub struct AppConfig {
     /// Gerar Excel mensal completo (3 abas) por arquivo em `novo/spill` (`--xlsx-mensal`).
     pub xlsx_mensal: bool,
 
-    /// Concatenar os CSV por arquivo em um CSV por CNPJ base.
-    pub concat_csv: bool,
-
     /// Orçamento de RAM disponível detectada, em bytes.
     pub max_ram_bytes: u64,
 
@@ -93,7 +90,6 @@ impl Default for AppConfig {
             print_csv: false,
             stream: false,
             xlsx_mensal: false,
-            concat_csv: false,
             max_ram_bytes: crate::sysmem::orcamento_de_ram(),
             jobs: None,
         }
@@ -139,7 +135,6 @@ impl AppConfig {
             print_csv: args.print_csv,
             stream: args.stream,
             xlsx_mensal: args.xlsx_mensal,
-            concat_csv: args.concat_csv,
             max_ram_bytes: crate::sysmem::orcamento_de_ram(),
             jobs: args.jobs.map(|n| n.max(1)),
             base_name: BASE_NAME.to_string(),
@@ -150,13 +145,12 @@ impl AppConfig {
 
     /// `--keys` grava somente os arquivos de chaves, sem tabelas.
     ///
-    /// Desativa Excel e CSV (inclusive `--xlsx-mensal` e `--concat-csv`).
+    /// Desativa Excel e CSV (inclusive `--xlsx-mensal`).
     pub fn normalizar_modo_keys(mut self) -> Self {
         if self.keys {
             self.no_excel = true;
             self.print_csv = false;
             self.xlsx_mensal = false;
-            self.concat_csv = false;
         }
         self
     }

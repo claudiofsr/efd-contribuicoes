@@ -84,12 +84,12 @@ Fluxo recomendado:
    # Extrai chaves respeitando o orçamento de RAM e `--jobs`:
    efd-contribuicoes -ksr 1 12 -j 4
 
-5) Modo streaming para grandes volumes (`-s`, `--xlsx-mensal`, `--concat-csv`):
-   # Processa em streaming gerando o Excel consolidado (ou por CNPJ base, se exceder RAM):
+5) Modo streaming para grandes volumes (`-s`, `--xlsx-mensal`):
+   # Gera o mesmo Excel do modo padrão, com uso limitado de RAM:
    efd-contribuicoes -sr 1 100
 
-   # Gera CSVs parciais em `novo/spill/` e concatena no CSV final único em `novo/`:
-   efd-contribuicoes -psr 4 6 --concat-csv
+   # Gera o mesmo Excel e o mesmo CSV do modo padrão:
+   efd-contribuicoes -psr 4 6
 
    # Gera um Excel completo por arquivo EFD em `novo/spill/`, sem Excel consolidado:
    efd-contribuicoes -sr 1 100 --xlsx-mensal -n
@@ -221,27 +221,23 @@ pub struct Arguments {
 
     /// Processa os arquivos com uso limitado de RAM.
     ///
-    /// O Excel consolidado contém somente as abas de consolidação. Se não couber na RAM
-    /// estimada, é gerado um Excel por CNPJ base.
+    /// Gera os mesmos arquivos do modo padrão. Cada arquivo EFD é lido duas vezes
+    /// quando há Excel ou CSV.
     ///
-    /// Atenção: cada execução remove os arquivos `.agg`, `.csv`, `.xlsx` e `.tmp` de
+    /// Atenção: cada execução remove os arquivos `.agg`, `.xlsx` e `.tmp` de
     /// `novo/spill/`.
     #[arg(short, long, help_heading = STREAMING)]
     pub stream: bool,
 
     /// Gera um Excel completo por arquivo EFD em `novo/spill` (requer `-s`).
     ///
-    /// Respeita `-e`, `-o`, `-t` e `-m`. Com `-n`, o Excel consolidado não é gerado.
+    /// Respeita `-e`, `-o`, `-t` e `-m`. Com `-n`, o Excel principal não é gerado.
     #[arg(long, requires = "stream", help_heading = STREAMING)]
     pub xlsx_mensal: bool,
 
-    /// Gera o CSV final único (requer `-s` e `-p`).
-    #[arg(long, requires_all = ["stream", "print_csv"], help_heading = STREAMING)]
-    pub concat_csv: bool,
-
     /// Limita o número de workers paralelos (padrão: número de CPUs).
     ///
-    /// A admissão de arquivos em tempo de execução ainda respeita 90% da RAM disponível.
+    /// A admissão de arquivos reserva a RAM estimada de cada um, até 90% da disponível.
     #[arg(short, long, value_name = "N", help_heading = DESEMPENHO)]
     pub jobs: Option<usize>,
 

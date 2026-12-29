@@ -7,7 +7,6 @@ fn modo_keys_desativa_excel_e_csv() {
         no_excel: false,
         print_csv: true,
         xlsx_mensal: true,
-        concat_csv: true,
         ..Default::default()
     }
     .normalizar_modo_keys();
@@ -16,7 +15,6 @@ fn modo_keys_desativa_excel_e_csv() {
     assert!(config.no_excel);
     assert!(!config.print_csv);
     assert!(!config.xlsx_mensal);
-    assert!(!config.concat_csv);
 }
 
 #[test]
