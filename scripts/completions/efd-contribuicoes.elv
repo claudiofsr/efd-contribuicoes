@@ -22,6 +22,7 @@ set edit:completion:arg-completer[efd-contribuicoes] = {|@words|
             cand --range 'Analisa o arquivo N ou o intervalo entre dois números'
             cand -m 'Modo de memória usado na geração do Excel'
             cand --memory-mode 'Modo de memória usado na geração do Excel'
+            cand --tmp-dir 'Diretório dos arquivos temporários do Excel'
             cand -y 'Separa as chaves por tipo, com até N linhas por arquivo (requer `-k`)'
             cand --keys-lines 'Separa as chaves por tipo, com até N linhas por arquivo (requer `-k`)'
             cand -j 'Limita o número de workers paralelos (padrão: número de CPUs)'

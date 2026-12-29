@@ -25,6 +25,7 @@ Register-ArgumentCompleter -Native -CommandName 'efd-contribuicoes' -ScriptBlock
             [CompletionResult]::new('--range', '--range', [CompletionResultType]::ParameterName, 'Analisa o arquivo N ou o intervalo entre dois números')
             [CompletionResult]::new('-m', '-m', [CompletionResultType]::ParameterName, 'Modo de memória usado na geração do Excel')
             [CompletionResult]::new('--memory-mode', '--memory-mode', [CompletionResultType]::ParameterName, 'Modo de memória usado na geração do Excel')
+            [CompletionResult]::new('--tmp-dir', '--tmp-dir', [CompletionResultType]::ParameterName, 'Diretório dos arquivos temporários do Excel')
             [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Separa as chaves por tipo, com até N linhas por arquivo (requer `-k`)')
             [CompletionResult]::new('--keys-lines', '--keys-lines', [CompletionResultType]::ParameterName, 'Separa as chaves por tipo, com até N linhas por arquivo (requer `-k`)')
             [CompletionResult]::new('-j', '-j', [CompletionResultType]::ParameterName, 'Limita o número de workers paralelos (padrão: número de CPUs)')

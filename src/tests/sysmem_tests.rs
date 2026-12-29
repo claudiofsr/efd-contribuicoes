@@ -7,6 +7,7 @@ fn plano(arquivos_simultaneos: usize, orcamento_ram: u64) -> PlanejamentoParalel
         arquivos_simultaneos,
         orcamento_ram,
         ram_por_byte: RAM_POR_BYTE_EFD,
+        retido_maximo: 0,
     }
 }
 
@@ -144,7 +145,8 @@ fn processar_arquivos_em_paralelo_limita_concorrencia_e_preserva_ordem() -> EFDR
             thread::sleep(std::time::Duration::from_millis(10));
             ativos.fetch_sub(1, Ordering::SeqCst);
             Ok(idx * 10)
-        })?;
+        })?
+        .resultados;
 
     assert!(pico_ativos.load(Ordering::SeqCst) <= 2);
     assert_eq!(resultados, vec![0, 10, 20, 30, 40, 50]);
@@ -327,4 +329,72 @@ fn xlsx_mensal_reserva_mais_ram_por_arquivo() {
         planejar_paralelismo(&config(true), &[]).ram_por_byte
             > planejar_paralelismo(&config(false), &[]).ram_por_byte
     );
+}
+
+#[test]
+fn bytes_ponderados_seguem_a_composicao_de_blocos() -> EFDResult<()> {
+    let mut tmp = tempfile::NamedTempFile::new()?;
+    // Cada linha tem 10 bytes; o que vem depois de |9999| é ignorado.
+    tmp.write_all(b"|C100|111\n|D100|111\n|F100|111\n|M100|111\n|9999|111\n|M100|111\n")?;
+    tmp.flush()?;
+    assert_eq!(bytes_ponderados(tmp.path())?, 10 + 16 + 23 + 36 + 10);
+    Ok(())
+}
+
+#[test]
+fn calibracao_usa_o_consumo_medido_com_margem() {
+    let c = Calibracao::medir(GIB, 11 * GIB, 4 * GIB, GIB).expect("calibra");
+    assert_eq!(c.pico_por_byte, 12.0);
+    assert!((c.retido_por_byte - 3.6).abs() < 1e-9);
+
+    // Volume pequeno ou pico não observado: mantém o fator fixo.
+    assert_eq!(Calibracao::medir(0, GIB, 0, MIB), None);
+    assert_eq!(Calibracao::medir(2 * GIB, GIB, GIB, GIB), None);
+}
+
+#[test]
+fn ram_retida_conta_no_orcamento() {
+    com_tempo_limite(|| {
+        let portao = std::sync::Arc::new(PortaoRam::new(100));
+        portao.reter(80);
+        let primeiro = portao.tentar_admitir(10).expect("sozinho sempre admite");
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let outro = portao.clone();
+        let espera = thread::spawn(move || tx.send(outro.tentar_admitir(20).is_some()));
+        assert!(rx.recv_timeout(Duration::from_millis(100)).is_err());
+
+        drop(primeiro);
+        assert!(rx.recv().expect("admitido após liberar"));
+        let _ = espera.join();
+    });
+}
+
+#[test]
+fn estimativas_acompanham_os_arquivos() -> EFDResult<()> {
+    let tmps = [arquivo_ficticio(100), arquivo_ficticio(300)];
+    let files: Vec<PathBuf> = tmps.iter().map(|t| t.path().to_path_buf()).collect();
+    let pool = criar_pool_rayon(2, "teste_estimativas")?;
+
+    let feitos = processar_arquivos_em_paralelo(&files, &pool, plano(2, u64::MAX), |i, _| Ok(i))?;
+
+    assert_eq!(feitos.resultados, [0, 1]);
+    let fixas = files.iter().map(|f| estimar_ram(f, RAM_POR_BYTE_EFD));
+    assert_eq!(feitos.estimativas, fixas.collect::<Vec<_>>());
+    Ok(())
+}
+
+#[test]
+fn so_o_modo_padrao_conta_ram_retida() {
+    let retido = |stream, keys| {
+        let config = AppConfig {
+            stream,
+            keys,
+            ..Default::default()
+        };
+        planejar_paralelismo(&config, &[]).retido_maximo
+    };
+    assert_eq!(retido(false, false), RETIDO_MAXIMO_POR_BYTE);
+    assert_eq!(retido(true, false), 0);
+    assert_eq!(retido(false, true), 0);
 }

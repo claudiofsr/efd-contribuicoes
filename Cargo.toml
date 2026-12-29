@@ -144,6 +144,8 @@ name = "run"
 # pacman -S gnuplot
 # ver resultado em: target/criterion/report/index.html
 criterion = { version = "0.8", features = ["html_reports"] }
+# Terminal em memória para testar as barras de progresso
+indicatif = { version = "0.18", features = ["in_memory"] }
 plotters = "0.3"
 rand = "0.10"
 

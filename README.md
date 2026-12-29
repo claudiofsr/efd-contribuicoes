@@ -93,10 +93,13 @@ efd-contribuicoes -s -r 1 100 --xlsx-mensal        # + um Excel completo por arq
 efd-contribuicoes -s -r 1 100 --xlsx-mensal -n     # somente os Excel por arquivo
 ```
 
-- Cada arquivo só é admitido quando a RAM estimada para ele (24 vezes o seu tamanho, mais 128 MiB) cabe no orçamento de 90% da RAM disponível.
+- Cada arquivo só é admitido quando a RAM estimada para ele cabe no orçamento de 90% da RAM disponível, descontada a que os já analisados ainda ocupam.
+- Com vários arquivos, o maior é analisado sozinho e o consumo medido (com 20% de margem, ponderado pela composição de blocos) calibra os demais. Fora do Linux, ou abaixo de 64 MiB, vale o fator fixo de 24 vezes o tamanho (30 com `--xlsx-mensal`), mais 128 MiB.
+- Sem `-s`, as linhas removidas por `-e`/`-o` são liberadas ao fim da análise de cada arquivo. Com `-d`, a calibração e cada admissão são registradas.
 - Um arquivo maior que o orçamento é analisado sozinho, com aviso; o consumo de um único arquivo não é limitado.
 - Para o menor consumo na escrita do Excel, use `-m constant-memory`. No streaming, `in-memory` equivale a `low-memory`.
-- Os temporários do Excel ficam nas próprias pastas de saída (`novo/` e `novo/spill/`), sem usar o `/tmp`; não é preciso definir `TMPDIR`.
+- Temporários do Excel: com `-s` ficam em `novo/`; sem `-s`, no diretório do sistema (`TMPDIR` ou `/tmp`). `--tmp-dir DIR` vale nos dois modos.
+- Na gravação das saídas, o `-s` lê o próximo arquivo enquanto grava o atual e grava CSV e Excel em paralelo. A leitura antecipada só ocorre se os dois maiores arquivos couberem juntos no orçamento de RAM (e com `--jobs` maior que 1).
 - A coluna `Linhas` é contínua a partir de 2, contada após os filtros; cada Excel de `--xlsx-mensal` reinicia em 2.
 
 > **Atenção:** cada execução em streaming começa removendo os arquivos `.agg`, `.xlsx` e `.tmp` de `novo/spill/`. Não há retomada de uma execução anterior. Copie o que quiser preservar antes de executar novamente.

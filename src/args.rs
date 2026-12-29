@@ -190,6 +190,13 @@ pub struct Arguments {
     )]
     pub memory_mode: ExcelMemoryMode,
 
+    /// Diretório dos arquivos temporários do Excel.
+    ///
+    /// É criado se não existir. Sem a opção: com `-s`, a pasta `novo`; sem `-s`,
+    /// o diretório do sistema (`TMPDIR` ou `/tmp`).
+    #[arg(long, value_name = "DIR", requires = "range", help_heading = SAIDA)]
+    pub tmp_dir: Option<std::path::PathBuf>,
+
     /// Grava somente as chaves de acesso dos documentos fiscais (requer `-r`).
     ///
     /// As chaves de 44 dígitos são gravadas sem repetição e em ordem crescente em

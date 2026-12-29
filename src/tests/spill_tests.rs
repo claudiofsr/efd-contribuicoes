@@ -1,6 +1,6 @@
 use super::*;
 use crate::ExcelMemoryMode;
-use crate::sysmem::{GIB, KIB, MIB, formatar_bytes};
+use crate::sysmem::{GIB, KIB, MIB, formatar_bytes, sob_pressao_ram};
 use crate::{
     CodigoSituacaoTributaria, TipoDeOperacao,
     structures::{
@@ -329,15 +329,15 @@ fn agg_e_byte_a_byte_identico_entre_duas_execucoes() -> EFDResult<()> {
     Ok(())
 }
 
-/// Regressão: os temporários dos Excel iam para o diretório do sistema, que pode
-/// residir em RAM (tmpfs). O teste se reexecuta com um `TMPDIR` inexistente.
+/// `--tmp-dir` define onde ficam os temporários do Excel; sem ele, `--stream` usa
+/// a pasta de saída e o modo padrão usa o diretório do sistema. O teste se reexecuta com um `TMPDIR` inexistente.
 #[test]
-fn excel_nao_depende_do_diretorio_temporario_do_sistema() -> EFDResult<()> {
+fn tmp_dir_define_onde_ficam_os_temporarios_do_excel() -> EFDResult<()> {
     const FILHO: &str = "EFD_TESTE_SEM_TMP";
 
     if std::env::var_os(FILHO).is_none() {
         let saida = std::process::Command::new(std::env::current_exe()?)
-            .arg("excel_nao_depende_do_diretorio_temporario_do_sistema")
+            .arg("tmp_dir_define_onde_ficam_os_temporarios_do_excel")
             .env(FILHO, "1")
             .env("TMPDIR", "/diretorio/inexistente")
             .output()?;
@@ -350,24 +350,51 @@ fn excel_nao_depende_do_diretorio_temporario_do_sistema() -> EFDResult<()> {
     }
 
     let base = tempfile::tempdir_in(".")?;
-    for stream in [false, true] {
-        for memory_mode in [
+    let executar = |stream, xlsx_mensal, memory_mode, tmp_dir| {
+        let config = AppConfig {
+            all_files: vec![PathBuf::from("examples/efd_data_random")],
+            output_dir: base.path().join("saida"),
+            memory_mode,
+            stream,
+            xlsx_mensal,
+            tmp_dir,
+            ..Default::default()
+        };
+        crate::executar_programa(&config, &mut Vec::new()).map(drop)
+    };
+
+    let tmp = base.path().join("tmp");
+    for (stream, xlsx_mensal) in [(false, false), (true, false), (true, true)] {
+        for modo in [
             ExcelMemoryMode::LowMemory,
             ExcelMemoryMode::ConstantMemory,
             ExcelMemoryMode::InMemory,
         ] {
-            let config = AppConfig {
-                all_files: vec![PathBuf::from("examples/efd_data_random")],
-                output_dir: base.path().join(format!("{stream}")),
-                memory_mode,
-                stream,
-                xlsx_mensal: stream,
-                ..Default::default()
-            };
-            crate::executar_programa(&config, &mut Vec::new())?;
+            executar(stream, xlsx_mensal, modo, Some(tmp.clone()))?;
         }
+        let modo = ExcelMemoryMode::LowMemory;
+        // O `TMPDIR` inválido só afeta quem usa o diretório do sistema.
+        assert_eq!(executar(stream, xlsx_mensal, modo, None).is_ok(), stream);
     }
 
+    Ok(())
+}
+
+#[test]
+fn tmp_dir_invalido_falha_antes_da_analise() -> EFDResult<()> {
+    let base = tempfile::tempdir()?;
+    let arquivo = base.path().join("nao-e-diretorio");
+    fs::write(&arquivo, "")?;
+
+    let config = AppConfig {
+        all_files: vec![PathBuf::from("examples/efd_data_random")],
+        output_dir: base.path().join("saida"),
+        tmp_dir: Some(arquivo),
+        ..Default::default()
+    };
+
+    assert!(crate::executar_programa(&config, &mut Vec::new()).is_err());
+    assert!(!config.output_dir.exists());
     Ok(())
 }
 
@@ -431,5 +458,207 @@ fn coluna_linhas_e_continua_apos_filtros() -> EFDResult<()> {
     // Os filtros precisam remover linhas para o teste ter efeito.
     assert!(totais.iter().min() < totais.iter().max());
     assert!(totais[2] < totais[0], "{totais:?}");
+    Ok(())
+}
+
+#[test]
+fn dir_temporario_depende_do_modo_e_de_tmp_dir() {
+    let mut config = AppConfig::default();
+    assert_eq!(config.dir_temporario(), None);
+    config.stream = true;
+    assert_eq!(config.dir_temporario(), Some(config.output_dir.as_path()));
+
+    config.tmp_dir = Some(PathBuf::from("zzz"));
+    for stream in [false, true] {
+        config.stream = stream;
+        assert_eq!(config.dir_temporario(), Some(Path::new("zzz")));
+    }
+}
+
+/// Regressão: as barras da releitura sobrescreviam a barra do Excel.
+#[test]
+fn releitura_so_desenha_barras_sem_o_excel() {
+    for excel_ativo in [true, false] {
+        let terminal = indicatif::InMemoryTerm::new(10, 80);
+        let alvo = ProgressDrawTarget::term_like(Box::new(terminal.clone()));
+        let multi = barras_da_releitura(excel_ativo, alvo);
+        let barra = multi.add(indicatif::ProgressBar::new(1));
+        barra.inc(1);
+        barra.finish();
+
+        assert_eq!(terminal.contents().is_empty(), excel_ativo);
+    }
+}
+
+#[test]
+fn preparar_e_consumir_mantem_a_ordem_e_limita_os_itens_em_voo() -> EFDResult<()> {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    let itens: Vec<usize> = (0..8).collect();
+
+    for (antecipar, teto) in [(false, 1), (true, 2)] {
+        let em_voo = AtomicUsize::new(0);
+        let maximo = AtomicUsize::new(0);
+        let mut saida = Vec::new();
+
+        preparar_e_consumir(
+            &itens,
+            antecipar,
+            |_, item| {
+                maximo.fetch_max(em_voo.fetch_add(1, SeqCst) + 1, SeqCst);
+                Ok(*item)
+            },
+            |item| {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                saida.push(item);
+                em_voo.fetch_sub(1, SeqCst);
+                Ok(())
+            },
+        )?;
+
+        assert_eq!(saida, itens);
+        assert!(maximo.load(SeqCst) <= teto, "antecipar: {antecipar}");
+    }
+    Ok(())
+}
+
+#[test]
+fn preparar_e_consumir_para_no_primeiro_erro() {
+    let itens = [0, 1, 2, 3];
+    let falhar_em = |alvo: usize, item: usize| {
+        if item == alvo {
+            Err(EFDError::Other("falha".into()))
+        } else {
+            Ok(item)
+        }
+    };
+
+    for antecipar in [false, true] {
+        for (erro_ao_preparar, erro_ao_consumir) in [(1, 9), (9, 1)] {
+            let mut consumidos = Vec::new();
+            let resultado = preparar_e_consumir(
+                &itens,
+                antecipar,
+                |_, item| falhar_em(erro_ao_preparar, *item),
+                |item| falhar_em(erro_ao_consumir, item).map(|item| consumidos.push(item)),
+            );
+            assert!(resultado.is_err());
+            assert_eq!(consumidos, [0]);
+        }
+    }
+}
+
+#[test]
+fn leitura_antecipada_respeita_o_orcamento_de_ram() {
+    let estimativas = [100, 300, 200];
+    let mut planejamento = PlanejamentoParalelo {
+        threads_pool: 2,
+        arquivos_simultaneos: 2,
+        orcamento_ram: u64::MAX,
+        ram_por_byte: 1,
+        retido_maximo: 0,
+    };
+    assert!(cabem_dois_arquivos(&estimativas, planejamento) || sob_pressao_ram());
+
+    planejamento.orcamento_ram = 499;
+    assert!(!cabem_dois_arquivos(&estimativas, planejamento));
+
+    planejamento.orcamento_ram = u64::MAX;
+    planejamento.arquivos_simultaneos = 1;
+    assert!(!cabem_dois_arquivos(&estimativas, planejamento));
+}
+
+/// Com arquivos distintos e a leitura antecipada, as saídas seguem iguais às do
+/// modo padrão.
+#[test]
+fn stream_com_leitura_antecipada_gera_as_mesmas_saidas() -> EFDResult<()> {
+    let base = tempfile::tempdir()?;
+    let copias: Vec<PathBuf> = (0..4)
+        .map(|i| base.path().join(format!("efd{i}.txt")))
+        .collect();
+    for copia in &copias {
+        fs::copy("examples/efd_data_random", copia)?;
+    }
+
+    let executar = |stream: bool| -> EFDResult<AppConfig> {
+        let config = AppConfig {
+            all_files: copias.clone(),
+            output_dir: base.path().join(format!("{stream}")),
+            print_csv: true,
+            stream,
+            jobs: Some(4),
+            max_ram_bytes: u64::MAX,
+            ..Default::default()
+        };
+        crate::executar_programa(&config, &mut Vec::new())?;
+        Ok(config)
+    };
+
+    let padrao = executar(false)?;
+    let stream = executar(true)?;
+    assert_eq!(fs::read(padrao.path_csv())?, fs::read(stream.path_csv())?);
+    assert_eq!(
+        partes_do_xlsx(&padrao.path_xlsx()),
+        partes_do_xlsx(&stream.path_xlsx())
+    );
+    Ok(())
+}
+
+/// Filtros que esvaziam um arquivo não podem impedir o cabeçalho do relatório.
+#[test]
+fn arquivo_todo_filtrado_mantem_o_cabecalho() -> EFDResult<()> {
+    let base = tempfile::tempdir()?;
+    let exemplo = fs::read("examples/efd_data_random")?;
+
+    // Bloco 0 e, do bloco C, somente os documentos de saída (C100) e seus filhos.
+    let mut em_saida = false;
+    let mut recorte = Vec::new();
+    for linha in exemplo.split_inclusive(|&b| b == b'\n') {
+        let campos: Vec<&[u8]> = linha.split(|&b| b == b'|').collect();
+        let registro = campos.get(1).copied().unwrap_or_default();
+        if matches!(
+            registro,
+            b"C100"
+                | b"C180"
+                | b"C190"
+                | b"C380"
+                | b"C395"
+                | b"C400"
+                | b"C490"
+                | b"C500"
+                | b"C600"
+                | b"C800"
+                | b"C860"
+        ) {
+            em_saida = registro == b"C100" && campos.get(2) == Some(&&b"1"[..]);
+        }
+        let manter = match registro.first() {
+            Some(b'0' | b'9') => true,
+            Some(b'C') => em_saida || matches!(registro, b"C001" | b"C010" | b"C990"),
+            _ => false,
+        };
+        if manter {
+            recorte.extend_from_slice(linha);
+        }
+    }
+    let arquivo = base.path().join("saidas.txt");
+    fs::write(&arquivo, recorte)?;
+
+    let executar = |excluir_saidas: bool| -> EFDResult<(usize, String)> {
+        let config = AppConfig {
+            all_files: vec![arquivo.clone()],
+            output_dir: base.path().join(format!("{excluir_saidas}")),
+            excluir_saidas,
+            no_excel: true,
+            ..Default::default()
+        };
+        let mut log = Vec::new();
+        let linhas = crate::executar_programa(&config, &mut log)?.len();
+        Ok((linhas, String::from_utf8_lossy(&log).into_owned()))
+    };
+
+    assert!(executar(false)?.0 > 0);
+    let (linhas, relatorio) = executar(true)?;
+    assert_eq!(linhas, 0);
+    assert!(relatorio.contains("EFD 01: "));
     Ok(())
 }

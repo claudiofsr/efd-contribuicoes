@@ -19,11 +19,11 @@ use std::{
 };
 
 use chrono::{Datelike, NaiveDate};
-use indicatif::MultiProgress;
+use indicatif::{MultiProgress, ProgressDrawTarget};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AppConfig, EFDError, EFDResult, ExcelEmFluxo, Informacoes, ResultExt,
+    AppConfig, DocsFiscais, EFDError, EFDResult, ExcelEmFluxo, Informacoes, ResultExt,
     analyze_all::{
         Consolidacao, EscritorCsv, escrever_cabecalho, escrever_tabelas, finalizar_consolidacao,
         imprimir_resumo_periodo, numerar_linhas, print_arquivos_selecionados, should_keep_record,
@@ -34,7 +34,7 @@ use crate::{
         consolidacao_cst::{AcumuladoCST, Keys, Values, acumular_cst, mesclar_cst},
     },
     sysmem::{
-        PlanejamentoParalelo, criar_pool_rayon, planejar_paralelismo,
+        PlanejamentoParalelo, cabem_dois_arquivos, criar_pool_rayon, planejar_paralelismo,
         processar_arquivos_em_paralelo,
     },
     write_xlsx_com_progresso,
@@ -227,6 +227,7 @@ fn processar_arquivo(
             &consolidacao.cst,
             &consolidacao.nat,
             config.memory_mode,
+            config.dir_temporario(),
             multi,
         )?;
         fs::rename(&tmp, &paths.xlsx)?;
@@ -256,15 +257,16 @@ fn mapear(
     spill_dir: &Path,
     files: &[PathBuf],
     planejamento: PlanejamentoParalelo,
-) -> EFDResult<()> {
+) -> EFDResult<Vec<u64>> {
     let total = files.len();
     let multi = MultiProgress::new();
     let pool = criar_pool_rayon(planejamento.threads_pool, "streaming")?;
 
     let inicio = Instant::now();
-    processar_arquivos_em_paralelo(files, &pool, planejamento, |index, arquivo| {
-        processar_arquivo(config, spill_dir, &multi, arquivo, index, total)
-    })?;
+    let processados =
+        processar_arquivos_em_paralelo(files, &pool, planejamento, |index, arquivo| {
+            processar_arquivo(config, spill_dir, &multi, arquivo, index, total)
+        })?;
     log::debug!(
         "MAP streaming: {} arquivos, {} simultâneo(s), {} threads Rayon, {:?}.",
         files.len(),
@@ -272,7 +274,7 @@ fn mapear(
         planejamento.threads_pool,
         inicio.elapsed()
     );
-    Ok(())
+    Ok(processados.estimativas)
 }
 
 // ============================================================================
@@ -370,13 +372,58 @@ fn consolidar_itens(
     Ok(consolidacao)
 }
 
-/// Grava o Excel e o CSV do modo padrão mantendo um único arquivo EFD em RAM.
+/// A barra do Excel é a única visível enquanto ele é gravado: um segundo
+/// controlador no mesmo terminal faria as linhas se repetirem.
+fn barras_da_releitura(excel_ativo: bool, alvo: ProgressDrawTarget) -> MultiProgress {
+    MultiProgress::with_draw_target(if excel_ativo {
+        ProgressDrawTarget::hidden()
+    } else {
+        alvo
+    })
+}
+
+/// Chama `consumir` com cada item preparado, em ordem. Com `antecipar`, o item
+/// seguinte é preparado em outra thread enquanto o atual é consumido, e não há
+/// mais do que esses dois em RAM.
+fn preparar_e_consumir<I: Sync, T: Send>(
+    itens: &[I],
+    antecipar: bool,
+    mut preparar: impl FnMut(usize, &I) -> EFDResult<T> + Send,
+    mut consumir: impl FnMut(T) -> EFDResult<()>,
+) -> EFDResult<()> {
+    if !antecipar {
+        for (n, item) in itens.iter().enumerate() {
+            consumir(preparar(n, item)?)?;
+        }
+        return Ok(());
+    }
+
+    std::thread::scope(|escopo| {
+        // Capacidade zero: o preparador só prossegue quando o item é retirado.
+        let (envio, recebimento) = std::sync::mpsc::sync_channel(0);
+        escopo.spawn(move || {
+            for (n, item) in itens.iter().enumerate() {
+                let preparado = preparar(n, item);
+                let falhou = preparado.is_err();
+                if envio.send(preparado).is_err() || falhou {
+                    break;
+                }
+            }
+        });
+        for preparado in recebimento {
+            consumir(preparado?)?;
+        }
+        Ok(())
+    })
+}
+
+/// Grava o Excel e o CSV do modo padrão com no máximo dois arquivos EFD em RAM.
 fn gravar_saidas(
     config: &AppConfig,
-    spill_dir: &Path,
     itens: &[ItemShard],
     consolidacao: &Consolidacao,
     planejamento: PlanejamentoParalelo,
+    estimativas: &[u64],
     write: &mut dyn Write,
 ) -> EFDResult<()> {
     let path_xlsx = config.path_xlsx();
@@ -393,7 +440,14 @@ fn gravar_saidas(
 
     let total_linhas = itens.iter().map(|item| item.cab.selecionados).sum();
     let mut excel = (!config.no_excel)
-        .then(|| ExcelEmFluxo::criar(&path_xlsx, total_linhas, config.memory_mode, spill_dir))
+        .then(|| {
+            ExcelEmFluxo::criar(
+                &path_xlsx,
+                total_linhas,
+                config.memory_mode,
+                config.dir_temporario(),
+            )
+        })
         .transpose()?;
     let mut csv = config
         .print_csv
@@ -401,10 +455,12 @@ fn gravar_saidas(
         .transpose()?;
 
     let pool = criar_pool_rayon(planejamento.threads_pool, "streaming (saídas)")?;
-    let multi = MultiProgress::new();
+    let multi = barras_da_releitura(excel.is_some(), ProgressDrawTarget::stderr());
+    let antecipar = cabem_dois_arquivos(estimativas, planejamento);
+    log::debug!("Leitura antecipada na gravação: {antecipar}.");
     let mut deslocamento = 0;
 
-    for (n, item) in itens.iter().enumerate() {
+    let preparar = |n: usize, item: &ItemShard| -> EFDResult<Vec<DocsFiscais>> {
         let mut info = pool.install(|| analisar(&multi, &item.arquivo, n, itens.len()))?;
         if info.all_docs.len() != item.cab.documentos {
             return Err(EFDError::Other(format!(
@@ -416,14 +472,24 @@ fn gravar_saidas(
         info.all_docs.retain(|doc| should_keep_record(doc, config));
         numerar_linhas(&mut info.all_docs, deslocamento);
         deslocamento += info.all_docs.len();
+        Ok(info.all_docs)
+    };
 
-        if let Some(csv) = csv.as_mut() {
-            pool.install(|| csv.escrever(&info.all_docs))?;
-        }
-        if let Some(excel) = excel.as_mut() {
-            excel.escrever(&info.all_docs)?;
-        }
-    }
+    preparar_e_consumir(itens, antecipar, preparar, |docs: Vec<DocsFiscais>| {
+        std::thread::scope(|escopo| {
+            let tarefa_csv = csv
+                .as_mut()
+                .map(|csv| escopo.spawn(|| pool.install(|| csv.escrever(&docs))));
+            if let Some(excel) = excel.as_mut() {
+                excel.escrever(&docs)?;
+            }
+            tarefa_csv.map_or(Ok(()), |tarefa| {
+                tarefa
+                    .join()
+                    .unwrap_or_else(|_| Err(EFDError::Other("falha na thread do CSV".into())))
+            })
+        })
+    })?;
 
     if let Some(excel) = excel {
         excel.concluir(&consolidacao.cst, &consolidacao.nat)?;
@@ -461,16 +527,16 @@ pub(crate) fn executar_streaming(config: &AppConfig, write: &mut dyn Write) -> E
         spill_dir.display()
     );
 
-    mapear(config, &spill_dir, files, planejamento)?;
+    let estimativas = mapear(config, &spill_dir, files, planejamento)?;
 
     let itens = listar_itens(&spill_dir, files)?;
     let consolidacao = consolidar_itens(config, &itens, write)?;
     gravar_saidas(
         config,
-        &spill_dir,
         &itens,
         &consolidacao,
         planejamento,
+        &estimativas,
         write,
     )
 }

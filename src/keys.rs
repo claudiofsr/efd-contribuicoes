@@ -266,7 +266,8 @@ pub fn coletar_chaves(
     let conjuntos =
         processar_arquivos_em_paralelo(files, &pool, planejamento, |index, arquivo| {
             chaves_do_arquivo(config, &multi, arquivo, index, total)
-        })?;
+        })?
+        .resultados;
 
     let mut chaves = BTreeSet::new();
     for mut parciais in conjuntos {

@@ -4,13 +4,16 @@
 //! processar em paralelo ficam centralizadas neste arquivo (Deep DRY).
 //!
 //! Política de RAM:
-//! * cada arquivo EFD reserva seu pico estimado (`estimar_ram`) antes de ser admitido,
-//!   e a soma das reservas em voo nunca excede o orçamento;
+//! * cada arquivo EFD reserva seu pico estimado (`estimar_ram`) antes de ser admitido;
+//!   as reservas em voo somadas à RAM retida pelos já analisados respeitam o orçamento;
+//! * com vários arquivos, o maior é analisado sozinho e o seu consumo medido calibra
+//!   as estimativas dos demais, ponderadas pela composição de blocos;
 //! * o orçamento é `FRACAO_MAX_RAM_DISPONIVEL` da RAM disponível no início;
 //! * como segunda defesa, nada é admitido enquanto a RAM livre estiver sob pressão.
 
 use std::{
-    fs,
+    fs::{self, File},
+    io::{BufRead, BufReader},
     path::{Path, PathBuf},
     sync::{
         Condvar, Mutex, MutexGuard,
@@ -20,6 +23,7 @@ use std::{
     time::Duration,
 };
 
+use rayon::prelude::*;
 use sysinfo::System;
 
 use crate::{AppConfig, EFDError, EFDResult};
@@ -43,6 +47,17 @@ const RAM_POR_BYTE_EFD_COM_XLSX: u64 = 30;
 /// Parcela fixa de RAM por arquivo (buffers de leitura, escrita e tabelas do Bloco 0).
 const RAM_FIXA_POR_ARQUIVO: u64 = 128 * MIB;
 
+/// Margem de segurança aplicada ao consumo medido na calibração.
+const MARGEM_DE_CALIBRACAO: f64 = 1.2;
+
+/// Abaixo deste volume a medição é dominada por ruído e não calibra.
+const MIN_BYTES_CALIBRACAO: u64 = 64 * MIB;
+
+/// Teto da retenção por byte ponderado no modo padrão. A RAM residente medida
+/// inclui o que o alocador ainda não devolveu; com os documentos de 8 meses
+/// reais o pico total ficou em 3,3 vezes o tamanho dos arquivos.
+const RETIDO_MAXIMO_POR_BYTE: u64 = 4;
+
 /// Usado quando a RAM não pode ser detectada (conservador).
 const RAM_SEM_DETECCAO: u64 = GIB;
 
@@ -65,6 +80,9 @@ pub struct PlanejamentoParalelo {
     pub orcamento_ram: u64,
     /// Fator de estimativa do pico de RAM por byte de EFD.
     pub ram_por_byte: u64,
+    /// Teto da RAM que cada arquivo analisado mantém, por byte ponderado
+    /// (zero quando nada é mantido: `--stream` e `--keys`).
+    pub retido_maximo: u64,
 }
 
 pub(crate) fn formatar_bytes(bytes: u64) -> String {
@@ -135,7 +153,7 @@ fn limitar_ram(bytes: u64) -> u64 {
 /// `total × (1 − FRACAO_MAX_RAM_DISPONIVEL)`.
 ///
 /// Única regra de pressão; não há piso absoluto adicional.
-fn sob_pressao_ram() -> bool {
+pub(crate) fn sob_pressao_ram() -> bool {
     match ram_do_sistema() {
         Some(ram) if ram.total > 0 => {
             let reserva = ((ram.total as f64) * (1.0 - FRACAO_MAX_RAM_DISPONIVEL)).ceil() as u64;
@@ -150,6 +168,8 @@ fn sob_pressao_ram() -> bool {
 struct EstadoAdmissao {
     em_voo: usize,
     reservado: u64,
+    /// RAM que os arquivos já analisados continuam ocupando.
+    retido: u64,
     abortar: bool,
 }
 
@@ -183,6 +203,7 @@ impl PortaoRam {
             estado: Mutex::new(EstadoAdmissao {
                 em_voo: 0,
                 reservado: 0,
+                retido: 0,
                 abortar: false,
             }),
             condvar: Condvar::new(),
@@ -193,6 +214,11 @@ impl PortaoRam {
         self.estado
             .lock()
             .expect("mutex de admissão não deve ser envenenado")
+    }
+
+    fn reter(&self, bytes: u64) {
+        let mut estado = self.travar();
+        estado.retido = estado.retido.saturating_add(bytes);
     }
 
     fn esta_abortado(&self) -> bool {
@@ -211,7 +237,12 @@ impl PortaoRam {
 
         while !estado.abortar
             && estado.em_voo > 0
-            && (estado.reservado.saturating_add(reserva) > self.orcamento || sob_pressao_ram())
+            && (estado
+                .reservado
+                .saturating_add(estado.retido)
+                .saturating_add(reserva)
+                > self.orcamento
+                || sob_pressao_ram())
         {
             let (guard, _) = self
                 .condvar
@@ -226,6 +257,13 @@ impl PortaoRam {
 
         estado.em_voo += 1;
         estado.reservado = estado.reservado.saturating_add(reserva);
+        log::debug!(
+            "Análise admitida: reserva {}; em análise {} ({}); retido {}.",
+            formatar_bytes(reserva),
+            estado.em_voo,
+            formatar_bytes(estado.reservado),
+            formatar_bytes(estado.retido),
+        );
         Some(GuardaEmVoo {
             portao: self,
             reserva,
@@ -238,6 +276,97 @@ fn estimar_ram(path: &Path, ram_por_byte: u64) -> u64 {
     tamanho_do_arquivo(path)
         .saturating_mul(ram_por_byte)
         .saturating_add(RAM_FIXA_POR_ARQUIVO)
+}
+
+/// Consumo relativo de RAM por byte de cada bloco, em décimos (bloco C = 10),
+/// medido com arquivos fictícios. Os blocos A, I e P não têm medição própria.
+fn peso_do_bloco(bloco: u8) -> u64 {
+    match bloco {
+        b'A' | b'D' | b'I' | b'P' => 16,
+        b'F' => 23,
+        b'M' => 36,
+        _ => 10,
+    }
+}
+
+/// Tamanho do arquivo ponderado pelo bloco de cada linha, até o registro `|9999|`.
+fn bytes_ponderados(path: &Path) -> std::io::Result<u64> {
+    let mut leitor = BufReader::with_capacity(1 << 20, File::open(path)?);
+    let mut linha = Vec::new();
+    let mut total = 0u64;
+
+    while leitor.read_until(b'\n', &mut linha)? > 0 {
+        let peso = linha.get(1).map_or(10, |&bloco| peso_do_bloco(bloco));
+        total = total.saturating_add(linha.len() as u64 * peso / 10);
+        if linha.starts_with(b"|9999|") {
+            break;
+        }
+        linha.clear();
+    }
+    Ok(total)
+}
+
+/// RAM do processo, em bytes.
+#[derive(Debug, Clone, Copy)]
+struct RamDoProcesso {
+    atual: u64,
+    pico: u64,
+}
+
+/// Lê `VmRSS` e `VmHWM` (somente Linux; `None` mantém o fator fixo).
+fn ram_do_processo() -> Option<RamDoProcesso> {
+    let status = fs::read_to_string("/proc/self/status").ok()?;
+    let campo = |nome: &str| {
+        let linha = status.lines().find_map(|l| l.strip_prefix(nome))?;
+        let kib: u64 = linha.split_whitespace().next()?.parse().ok()?;
+        Some(kib * KIB)
+    };
+    Some(RamDoProcesso {
+        atual: campo("VmRSS:")?,
+        pico: campo("VmHWM:")?,
+    })
+}
+
+/// Consumo por byte ponderado, medido no arquivo de calibração.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Calibracao {
+    pico_por_byte: f64,
+    retido_por_byte: f64,
+}
+
+impl Calibracao {
+    /// `antes` e `depois` são a RAM atual em torno da análise; `pico`, o máximo.
+    fn medir(antes: u64, pico: u64, depois: u64, ponderado: u64) -> Option<Self> {
+        if ponderado < MIN_BYTES_CALIBRACAO || pico <= antes {
+            return None;
+        }
+        let por_byte = |bytes: u64| {
+            bytes.saturating_sub(antes) as f64 / ponderado as f64 * MARGEM_DE_CALIBRACAO
+        };
+        Some(Self {
+            pico_por_byte: por_byte(pico),
+            retido_por_byte: por_byte(depois),
+        })
+    }
+}
+
+fn proporcional(bytes: u64, fator: f64) -> u64 {
+    (bytes as f64 * fator).ceil() as u64
+}
+
+/// Se o modo `--stream` pode preparar um arquivo enquanto grava outro: os dois
+/// maiores precisam caber juntos no orçamento, com `--jobs` maior que 1.
+pub(crate) fn cabem_dois_arquivos(estimativas: &[u64], planejamento: PlanejamentoParalelo) -> bool {
+    let mut estimativas = estimativas.to_vec();
+    estimativas.sort_unstable_by(|a, b| b.cmp(a));
+
+    planejamento.arquivos_simultaneos > 1
+        && estimativas
+            .iter()
+            .take(2)
+            .fold(0u64, |soma, e| soma.saturating_add(*e))
+            <= planejamento.orcamento_ram
+        && !sob_pressao_ram()
 }
 
 pub(crate) fn tamanho_do_arquivo(path: &Path) -> u64 {
@@ -298,6 +427,11 @@ pub fn planejar_paralelismo(config: &AppConfig, files: &[PathBuf]) -> Planejamen
         arquivos_simultaneos,
         orcamento_ram,
         ram_por_byte,
+        retido_maximo: if config.stream || config.keys {
+            0
+        } else {
+            RETIDO_MAXIMO_POR_BYTE
+        },
     }
 }
 
@@ -314,96 +448,144 @@ pub fn criar_pool_rayon(threads: usize, contexto: &str) -> EFDResult<rayon::Thre
         })
 }
 
+/// Resultados na ordem original dos arquivos e o pico de RAM estimado de cada um.
+pub struct Processados<T> {
+    pub resultados: Vec<T>,
+    pub estimativas: Vec<u64>,
+}
+
 /// Processa `files` em paralelo conforme o `planejamento`, agendando os maiores
-/// primeiro (LPT) e devolvendo os resultados na ordem original dos índices.
+/// primeiro (LPT).
 ///
 /// Cada arquivo só é admitido quando o seu pico estimado cabe no orçamento ainda
-/// não reservado. Com zero arquivos em voo a admissão é imediata.
+/// livre. Com zero arquivos em voo a admissão é imediata. Com mais de um worker,
+/// o primeiro (o maior) é analisado sozinho e calibra as estimativas dos demais.
 pub fn processar_arquivos_em_paralelo<T, F>(
     files: &[PathBuf],
     pool: &rayon::ThreadPool,
     planejamento: PlanejamentoParalelo,
     operacao: F,
-) -> EFDResult<Vec<T>>
+) -> EFDResult<Processados<T>>
 where
     T: Send,
     F: Fn(usize, &Path) -> EFDResult<T> + Sync,
 {
-    if files.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let tamanhos: Vec<u64> = (0..files.len())
-        .map(|i| tamanho_do_arquivo(&files[i]))
-        .collect();
+    let tamanhos: Vec<u64> = files.iter().map(|f| tamanho_do_arquivo(f)).collect();
     let mut ordem: Vec<usize> = (0..files.len()).collect();
     ordem.sort_unstable_by(|&a, &b| tamanhos[b].cmp(&tamanhos[a]).then_with(|| a.cmp(&b)));
 
+    let mut estimativas: Vec<u64> = files
+        .iter()
+        .map(|f| estimar_ram(f, planejamento.ram_por_byte))
+        .collect();
+
+    let analisar = |idx: usize| -> EFDResult<T> { pool.install(|| operacao(idx, &files[idx])) };
+
+    let mut slots: Vec<Option<T>> = (0..files.len()).map(|_| None).collect();
     let workers_arquivo = planejamento.arquivos_simultaneos.min(files.len()).max(1);
+
     if workers_arquivo == 1 {
-        let mut slots: Vec<Option<T>> = (0..files.len()).map(|_| None).collect();
         for idx in ordem {
-            let valor = pool.install(|| operacao(idx, &files[idx]))?;
-            slots[idx] = Some(valor);
+            slots[idx] = Some(analisar(idx)?);
         }
-        return Ok(slots.into_iter().flatten().collect());
-    }
+    } else {
+        // Calibração: o maior arquivo, sozinho.
+        let primeiro = ordem.remove(0);
+        let ponderados: Vec<u64> = pool.install(|| {
+            files
+                .par_iter()
+                .zip(&tamanhos)
+                .map(|(f, &tamanho)| bytes_ponderados(f).unwrap_or(tamanho))
+                .collect()
+        });
+        let antes = ram_do_processo();
+        slots[primeiro] = Some(analisar(primeiro)?);
 
-    let slots: Mutex<Vec<Option<T>>> = Mutex::new((0..files.len()).map(|_| None).collect());
-    let proximo = AtomicUsize::new(0);
-    let portao = PortaoRam::new(planejamento.orcamento_ram);
-    let primeiro_erro: Mutex<Option<EFDError>> = Mutex::new(None);
+        let calibracao = antes.zip(ram_do_processo()).and_then(|(antes, depois)| {
+            Calibracao::medir(antes.atual, depois.pico, depois.atual, ponderados[primeiro])
+        });
+        let mut retidos = vec![0; files.len()];
+        match calibracao {
+            Some(c) => {
+                log::debug!(
+                    "Calibração: pico de {:.1} e retenção de {:.1} por byte ponderado \
+                     (margem de {MARGEM_DE_CALIBRACAO}).",
+                    c.pico_por_byte,
+                    c.retido_por_byte.min(planejamento.retido_maximo as f64)
+                );
+                for (idx, &ponderado) in ponderados.iter().enumerate() {
+                    estimativas[idx] = proporcional(ponderado, c.pico_por_byte)
+                        .saturating_add(RAM_FIXA_POR_ARQUIVO);
+                    retidos[idx] = proporcional(
+                        ponderado,
+                        c.retido_por_byte.min(planejamento.retido_maximo as f64),
+                    );
+                }
+            }
+            None => log::debug!(
+                "Sem calibração: mantido o fator fixo de {} por byte.",
+                planejamento.ram_por_byte
+            ),
+        }
 
-    thread::scope(|scope| {
-        for _ in 0..workers_arquivo {
-            scope.spawn(|| {
-                while !portao.esta_abortado() {
-                    let pos = proximo.fetch_add(1, Ordering::Relaxed);
-                    let Some(&idx) = ordem.get(pos) else {
-                        break;
-                    };
-                    let reserva = estimar_ram(&files[idx], planejamento.ram_por_byte);
-                    let Some(em_voo) = portao.tentar_admitir(reserva) else {
-                        break;
-                    };
-                    let resultado = pool.install(|| operacao(idx, &files[idx]));
-                    drop(em_voo);
-                    match resultado {
-                        Ok(valor) => {
-                            slots
-                                .lock()
-                                .expect("mutex de slots não deve ser envenenado")[idx] =
-                                Some(valor);
-                        }
-                        Err(erro) => {
-                            portao.abortar();
-                            let mut guarda = primeiro_erro
-                                .lock()
-                                .expect("mutex de erro não deve ser envenenado");
-                            if guarda.is_none() {
-                                *guarda = Some(erro);
-                            }
+        let portao = PortaoRam::new(planejamento.orcamento_ram);
+        portao.reter(retidos[primeiro]);
+        let compartilhados = Mutex::new(slots);
+        let proximo = AtomicUsize::new(0);
+        let primeiro_erro: Mutex<Option<EFDError>> = Mutex::new(None);
+
+        thread::scope(|scope| {
+            for _ in 0..workers_arquivo {
+                scope.spawn(|| {
+                    while !portao.esta_abortado() {
+                        let pos = proximo.fetch_add(1, Ordering::Relaxed);
+                        let Some(&idx) = ordem.get(pos) else {
                             break;
+                        };
+                        let Some(em_voo) = portao.tentar_admitir(estimativas[idx]) else {
+                            break;
+                        };
+                        let resultado = analisar(idx);
+                        if resultado.is_ok() {
+                            portao.reter(retidos[idx]);
+                        }
+                        drop(em_voo);
+                        match resultado {
+                            Ok(valor) => {
+                                compartilhados
+                                    .lock()
+                                    .expect("mutex de slots não deve ser envenenado")[idx] =
+                                    Some(valor);
+                            }
+                            Err(erro) => {
+                                portao.abortar();
+                                primeiro_erro
+                                    .lock()
+                                    .expect("mutex de erro não deve ser envenenado")
+                                    .get_or_insert(erro);
+                                break;
+                            }
                         }
                     }
-                }
-            });
-        }
-    });
+                });
+            }
+        });
 
-    if let Some(erro) = primeiro_erro
-        .into_inner()
-        .expect("mutex de erro não deve ser envenenado")
-    {
-        return Err(erro);
+        if let Some(erro) = primeiro_erro
+            .into_inner()
+            .expect("mutex de erro não deve ser envenenado")
+        {
+            return Err(erro);
+        }
+        slots = compartilhados
+            .into_inner()
+            .expect("mutex de slots não deve ser envenenado");
     }
 
-    Ok(slots
-        .into_inner()
-        .expect("mutex de slots não deve ser envenenado")
-        .into_iter()
-        .flatten()
-        .collect())
+    Ok(Processados {
+        resultados: slots.into_iter().flatten().collect(),
+        estimativas,
+    })
 }
 
 #[cfg(test)]

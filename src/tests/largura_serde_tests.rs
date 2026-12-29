@@ -193,7 +193,7 @@ fn write_xlsx_gera_planilha_nos_tres_modos_de_memoria() -> EFDResult<()> {
     .enumerate()
     {
         let caminho = base.join(format!("teste_{i}.xlsx"));
-        write_xlsx(&caminho, std::slice::from_ref(&doc), &[], &[], modo)?;
+        write_xlsx(&caminho, std::slice::from_ref(&doc), &[], &[], modo, None)?;
         assert!(caminho.is_file() && std::fs::metadata(&caminho)?.len() > 0);
     }
 
@@ -262,7 +262,7 @@ fn escrita_direta_docs_fiscais_funciona_com_todos_os_campos_em_todos_os_modos() 
     .enumerate()
     {
         let caminho = base.join(format!("completo_{i}.xlsx"));
-        write_xlsx(&caminho, std::slice::from_ref(&doc), &[], &[], modo)?;
+        write_xlsx(&caminho, std::slice::from_ref(&doc), &[], &[], modo, None)?;
         assert!(caminho.is_file() && std::fs::metadata(&caminho)?.len() > 0);
     }
 
@@ -375,6 +375,7 @@ fn write_xlsx_aplica_row_style_e_overflow_guard_nos_tres_modos() -> EFDResult<()
             std::slice::from_ref(&cst),
             &nat,
             modo,
+            None,
         )?;
         assert!(caminho.is_file() && std::fs::metadata(&caminho)?.len() > 0);
     }

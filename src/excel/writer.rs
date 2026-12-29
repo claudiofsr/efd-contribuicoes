@@ -35,6 +35,7 @@ pub fn write_xlsx(
     data_cst: &[ConsolidacaoCST],
     data_nat: &[AnaliseDosCreditos],
     memory_mode: ExcelMemoryMode,
+    dir_temporario: Option<&Path>,
 ) -> EFDResult<()> {
     let multiprogressbar = MultiProgress::new();
     write_xlsx_com_progresso(
@@ -43,6 +44,7 @@ pub fn write_xlsx(
         data_cst,
         data_nat,
         memory_mode,
+        dir_temporario,
         &multiprogressbar,
     )
 }
@@ -54,6 +56,7 @@ pub(crate) fn write_xlsx_com_progresso(
     data_cst: &[ConsolidacaoCST],
     data_nat: &[AnaliseDosCreditos],
     memory_mode: ExcelMemoryMode,
+    dir_temporario: Option<&Path>,
     multiprogressbar: &MultiProgress,
 ) -> EFDResult<()> {
     let file = File::create(path_xlsx).map_loc(|e| EFDError::InOut {
@@ -63,14 +66,7 @@ pub(crate) fn write_xlsx_com_progresso(
 
     let all_data = AllData::new(data_efd, data_cst, data_nat);
     let buffer = BufWriter::with_capacity(BUFFER_CAPACITY, file);
-    let mut workbook = Workbook::new();
-    workbook.set_properties(&get_properties()?);
-    // Temporários junto à saída: o diretório do sistema pode residir em RAM (tmpfs).
-    let dir_saida = path_xlsx
-        .parent()
-        .filter(|dir| !dir.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    workbook.set_tempdir(dir_saida)?;
+    let mut workbook = novo_workbook(dir_temporario)?;
 
     let registry = Arc::new(FormatRegistry::new());
 
@@ -92,6 +88,17 @@ pub(crate) fn write_xlsx_com_progresso(
 
     workbook.save_to_writer(buffer)?;
     Ok(())
+}
+
+/// Workbook com as propriedades do projeto; sem `dir_temporario`, os arquivos
+/// temporários vão para o diretório do sistema.
+fn novo_workbook(dir_temporario: Option<&Path>) -> EFDResult<Workbook> {
+    let mut workbook = Workbook::new();
+    workbook.set_properties(&get_properties()?);
+    if let Some(dir) = dir_temporario {
+        workbook.set_tempdir(dir)?;
+    }
+    Ok(workbook)
 }
 
 /// Processa uma fatia de dados em abas do Excel em paralelo.
@@ -293,12 +300,9 @@ impl ExcelEmFluxo {
         path_xlsx: &Path,
         total: usize,
         memory_mode: ExcelMemoryMode,
-        dir_temporario: &Path,
+        dir_temporario: Option<&Path>,
     ) -> EFDResult<Self> {
-        let mut workbook = Workbook::new();
-        workbook.set_properties(&get_properties()?);
-        // O diretório temporário do sistema pode residir em RAM (tmpfs).
-        workbook.set_tempdir(dir_temporario)?;
+        let workbook = novo_workbook(dir_temporario)?;
 
         // `InMemory` guardaria todas as células: no fluxo, equivale a `LowMemory`.
         let memory_mode = match memory_mode {

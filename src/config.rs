@@ -5,7 +5,7 @@ use colored::*;
 use glob::{MatchOptions, glob_with};
 use std::cmp::Ordering;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const OUTPUT_DIRECTORY: &str = "novo";
 pub const BASE_NAME: &str = "Info do Contribuinte EFD Contribuicoes";
@@ -44,6 +44,9 @@ pub struct AppConfig {
 
     /// Modo de consumo de memória selecionado para o Excel.
     pub memory_mode: ExcelMemoryMode,
+
+    /// Diretório informado em `--tmp-dir` (ver [`AppConfig::dir_temporario`]).
+    pub tmp_dir: Option<PathBuf>,
 
     /// Se true, não gera o arquivo .xlsx (Excel).
     pub no_excel: bool,
@@ -84,6 +87,7 @@ impl Default for AppConfig {
             excluir_cst_49: false,
             excluir_saidas: false,
             memory_mode: ExcelMemoryMode::default(),
+            tmp_dir: None,
             no_excel: false,
             operacoes_de_creditos: false,
             output_dir: PathBuf::from(OUTPUT_DIRECTORY),
@@ -130,6 +134,7 @@ impl AppConfig {
             excluir_saidas: args.excluir_saidas,
             excluir_cst_49: args.excluir_cst_49,
             memory_mode: args.memory_mode,
+            tmp_dir: args.tmp_dir.clone(),
             no_excel: args.no_excel,
             operacoes_de_creditos: args.operacoes_de_creditos,
             print_csv: args.print_csv,
@@ -296,6 +301,14 @@ impl AppConfig {
 
     pub fn path_xlsx(&self) -> PathBuf {
         self.output_dir.join(&self.base_name).with_extension("xlsx")
+    }
+
+    /// Onde ficam os temporários do Excel: `--tmp-dir`; sem ele, a pasta de saída
+    /// no modo `--stream` e, no modo padrão, o do sistema (`None`).
+    pub fn dir_temporario(&self) -> Option<&Path> {
+        self.tmp_dir
+            .as_deref()
+            .or_else(|| self.stream.then_some(self.output_dir.as_path()))
     }
 
     pub fn spill_dir(&self) -> PathBuf {

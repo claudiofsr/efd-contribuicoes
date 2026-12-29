@@ -5,6 +5,7 @@ use std::{
     fs::{self, File},
     io::{BufWriter, Write},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use crate::{
@@ -30,6 +31,10 @@ use crate::{
 // ============================================================================
 
 pub fn executar_programa(config: &AppConfig, write: &mut dyn Write) -> EFDResult<Vec<DocsFiscais>> {
+    if let Some(dir) = &config.tmp_dir {
+        preparar_dir_temporario(dir)?;
+    }
+
     // Modo streaming possui planejamento próprio, limitado por RAM e --jobs.
     if config.stream {
         crate::spill::executar_streaming(config, write)?;
@@ -48,21 +53,9 @@ pub fn executar_programa(config: &AppConfig, write: &mut dyn Write) -> EFDResult
         pool.current_num_threads()
     );
 
-    let (all_lines, consolidacao_cst, consolidacao_nat) =
+    let (mut filtered_lines, consolidacao_cst, consolidacao_nat) =
         analyze_all_files(config, write, &pool, planejamento)?;
 
-    // Sem flags de filtro, evita alocar e mover para um segundo Vec<DocsFiscais>.
-    let mut filtered_lines: Vec<DocsFiscais> =
-        if !config.excluir_saidas && !config.operacoes_de_creditos {
-            all_lines
-        } else {
-            pool.install(|| {
-                all_lines
-                    .into_par_iter()
-                    .filter(|doc| should_keep_record(doc, config))
-                    .collect()
-            })
-        };
     pool.install(|| numerar_linhas(&mut filtered_lines, 0));
 
     let path_csv = config.path_csv();
@@ -98,6 +91,7 @@ pub fn executar_programa(config: &AppConfig, write: &mut dyn Write) -> EFDResult
                     &consolidacao_cst,
                     &consolidacao_nat,
                     config.memory_mode,
+                    config.dir_temporario(),
                 )
             });
             log::debug!("Geração XLSX: {:?}.", inicio_xlsx.elapsed());
@@ -119,6 +113,7 @@ pub fn executar_programa(config: &AppConfig, write: &mut dyn Write) -> EFDResult
                     &consolidacao_cst,
                     &consolidacao_nat,
                     config.memory_mode,
+                    config.dir_temporario(),
                 )
             })
         };
@@ -144,6 +139,17 @@ pub fn executar_programa(config: &AppConfig, write: &mut dyn Write) -> EFDResult
     res_xlsx?;
     res_csv?;
     Ok(filtered_lines)
+}
+
+/// Falha antes da análise se não for possível gravar em `--tmp-dir`.
+fn preparar_dir_temporario(dir: &Path) -> EFDResult<()> {
+    fs::create_dir_all(dir)
+        .and_then(|()| tempfile::tempfile_in(dir))
+        .map_loc(|e| EFDError::InOut {
+            source: e,
+            path: dir.to_path_buf(),
+        })?;
+    Ok(())
 }
 
 // ============================================================================
@@ -206,6 +212,8 @@ pub(crate) fn imprimir_resumo_periodo(dates: &[NaiveDate], write: &mut dyn Write
 
 struct ArquivoAnalisado {
     ordem_original: usize,
+    /// Nome do arquivo, preservado mesmo que os filtros removam todas as linhas.
+    arquivo_efd: Arc<str>,
     info: Informacoes,
     cst: AcumuladoCST,
     nat: AcumuladoNatureza,
@@ -231,25 +239,31 @@ fn analyze_all_files(
     let inicio_analise = std::time::Instant::now();
     let mut analisados: Vec<ArquivoAnalisado> =
         processar_arquivos_em_paralelo(arquivos_efd, pool, planejamento, |index, arquivo| {
-            let info = analyze_one_file(&multiprogressbar, arquivo, index, total_files_count)
+            let mut info = analyze_one_file(&multiprogressbar, arquivo, index, total_files_count)
                 .map_loc(|error| EFDError::AnalyzeFileError {
-                    source: Box::new(error),
-                    arquivo: arquivo.to_path_buf(),
-                })?;
-            if info.all_docs.is_empty() {
+                source: Box::new(error),
+                arquivo: arquivo.to_path_buf(),
+            })?;
+            let Some(arquivo_efd) = info.all_docs.first().map(|doc| doc.arquivo_efd.clone()) else {
                 return Ok(None);
-            }
+            };
             let (cst, nat) = rayon::join(
                 || acumular_cst(&info.all_docs),
                 || acumular_natureza(&info.all_docs),
             );
+            // Os acumuladores veem todas as linhas; o que os filtros removem é
+            // liberado já ao fim da análise de cada arquivo.
+            info.all_docs.retain(|doc| should_keep_record(doc, config));
+            info.all_docs.shrink_to_fit();
             Ok(Some(ArquivoAnalisado {
                 ordem_original: index,
+                arquivo_efd,
                 info,
                 cst,
                 nat,
             }))
         })?
+        .resultados
         .into_iter()
         .flatten()
         .collect();
@@ -291,7 +305,7 @@ fn analyze_all_files(
         escrever_cabecalho(
             write,
             1,
-            &item.info.all_docs[0].arquivo_efd,
+            &item.arquivo_efd,
             item.info.periodo_de_apuracao.month(),
             item.info.periodo_de_apuracao.year(),
             &item.info.messages,
@@ -311,7 +325,7 @@ fn analyze_all_files(
         escrever_cabecalho(
             write,
             index + 1,
-            &item.info.all_docs[0].arquivo_efd,
+            &item.arquivo_efd,
             item.info.periodo_de_apuracao.month(),
             item.info.periodo_de_apuracao.year(),
             &item.info.messages,
