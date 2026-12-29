@@ -112,7 +112,7 @@ Fluxo recomendado:
    efd-contribuicoes -pnr 1 3
    read-xml -catrb --collapse-spaces
    cruzamento-fiscal -e \"novo/Info do Contribuinte EFD Contribuicoes.csv\"
-   join_with_assignments -1 \"novo/Info do Contribuinte EFD Contribuicoes.csv\" -2 \"Info da Receita sobre o Contribuinte.csv\" -c true -p true";
+   join_with_assignments -1 \"novo/Info do Contribuinte EFD Contribuicoes.csv\" -2 \"Info da Receita sobre o Contribuinte.csv\" -cp";
 
 // Seções da ajuda, exibidas na ordem em que aparecem em `Arguments`.
 const SELECAO: &str = "Seleção de arquivos";

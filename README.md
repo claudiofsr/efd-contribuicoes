@@ -15,12 +15,12 @@ Analisador de arquivos **SPED EFD Contribuições** (PIS/Pasep e Cofins) em linh
 
 ## Instalação
 
-Requer Rust **1.100.0** ou superior (`rustup update stable`).
+Requer Rust **1.101.0** ou superior (`rustup update stable`).
 
 ```console
 git clone https://github.com/claudiofsr/efd-contribuicoes
 cd efd-contribuicoes
-cargo install --path . --locked
+cargo install --path .
 ```
 
 O executável é instalado em `$HOME/.cargo/bin`. Se necessário, inclua esse diretório no `PATH` (em `~/.bashrc` ou `~/.zshrc`):
@@ -73,14 +73,14 @@ São localizados, inclusive em subdiretórios, os arquivos no padrão `PISCOFINS
 
 ## Arquivos gerados
 
-| Caminho                                            | Conteúdo                                                   |
-| -------------------------------------------------- | ---------------------------------------------------------- |
-| `novo/Info do Contribuinte EFD Contribuicoes.xlsx` | Planilha Excel                                             |
-| `novo/Info do Contribuinte EFD Contribuicoes.csv`  | CSV (com `-p`)                                             |
-| `efd-contribuicoes-output.txt`                     | Resumo da execução, no diretório atual                     |
-| `novo/spill/`                                      | Intermediários e Excel por EFD do modo streaming           |
-| `novo/chaves.txt`                                  | Chaves de acesso (`-k`)                                    |
-| `novo/chaves-<tipo>-parte<NN>.txt`                 | Chaves divididas por tipo (`-k -y`)                        |
+| Caminho                                            | Conteúdo                                         |
+| -------------------------------------------------- | ------------------------------------------------ |
+| `novo/Info do Contribuinte EFD Contribuicoes.xlsx` | Planilha Excel                                   |
+| `novo/Info do Contribuinte EFD Contribuicoes.csv`  | CSV (com `-p`)                                   |
+| `efd-contribuicoes-output.txt`                     | Resumo da execução, no diretório atual           |
+| `novo/spill/`                                      | Intermediários e Excel por EFD do modo streaming |
+| `novo/chaves.txt`                                  | Chaves de acesso (`-k`)                          |
+| `novo/chaves-<tipo>-parte<NN>.txt`                 | Chaves divididas por tipo (`-k -y`)              |
 
 ## Modo streaming
 
@@ -124,7 +124,6 @@ Enquanto a RAM disponível estiver abaixo de 10% do total (reserva implícita), 
 /usr/bin/time -v efd-contribuicoes -sr 1 8
 efd-contribuicoes -dr 1 12 -j 4
 ```
-
 
 ## CNPJ alfanumérico
 
