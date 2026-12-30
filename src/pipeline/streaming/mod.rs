@@ -2,11 +2,11 @@
 //! com memória limitada, gerando os mesmos arquivos do modo padrão.
 //!
 //! MAP (paralelo): para cada arquivo -> análise -> acumuladores (somas por chave)
-//! -> temporário `.agg` em `novo/spill` -> descarta tudo.
+//! -> temporários `.agg` e `.docs` em `novo/spill` -> descarta tudo.
 //!
-//! REDUCE: funde os acumuladores e imprime as consolidações. Depois relê os
-//! arquivos (em paralelo, enquanto couberem na RAM) e grava, na ordem global,
-//! o detalhe no CSV e no Excel.
+//! REDUCE: funde os acumuladores e imprime as consolidações. Depois lê, na
+//! ordem global, as linhas de detalhe que o MAP guardou e as grava no CSV e no
+//! Excel, sem analisar os arquivos outra vez.
 
 mod checkpoint;
 mod mapa;
@@ -41,16 +41,16 @@ pub(super) fn executar(config: &AppConfig, write: &mut dyn Write) -> EFDResult<(
         spill_dir.display()
     );
 
-    let estimativas = mapa::mapear(config, &spill_dir, files, planejamento)?;
+    mapa::mapear(config, &spill_dir, files, planejamento)?;
 
     let itens = reducao::listar_itens(&spill_dir, files)?;
     let consolidacao = reducao::consolidar_itens(config, &itens, write)?;
     reducao::gravar_saidas(
         config,
+        &spill_dir,
         &itens,
         &consolidacao,
-        planejamento,
-        &estimativas,
+        planejamento.threads_pool,
         write,
     )
 }

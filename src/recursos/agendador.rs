@@ -5,7 +5,6 @@ use std::{
     sync::{
         Mutex,
         atomic::{AtomicUsize, Ordering},
-        mpsc,
     },
     thread,
 };
@@ -23,12 +22,6 @@ use super::{
 };
 use crate::{EFDError, EFDResult};
 
-/// Resultados na ordem original dos arquivos e o pico de RAM estimado de cada um.
-pub(crate) struct Processados<T> {
-    pub resultados: Vec<T>,
-    pub estimativas: Vec<u64>,
-}
-
 /// Processa `files` em paralelo conforme o `planejamento`, agendando os maiores
 /// primeiro (LPT).
 ///
@@ -40,7 +33,7 @@ pub(crate) fn processar_arquivos_em_paralelo<T, F>(
     pool: &rayon::ThreadPool,
     planejamento: PlanejamentoParalelo,
     operacao: F,
-) -> EFDResult<Processados<T>>
+) -> EFDResult<Vec<T>>
 where
     T: Send,
     F: Fn(usize, &Path) -> EFDResult<T> + Sync,
@@ -103,7 +96,7 @@ where
             ),
         }
 
-        let portao = PortaoRam::new(planejamento.orcamento_ram, workers_arquivo);
+        let portao = PortaoRam::new(planejamento.orcamento_ram);
         portao.reter(retidos[primeiro]);
         let compartilhados = Mutex::new(slots);
         let proximo = AtomicUsize::new(0);
@@ -157,63 +150,7 @@ where
             .expect("mutex de slots não deve ser envenenado");
     }
 
-    Ok(Processados {
-        resultados: slots.into_iter().flatten().collect(),
-        estimativas,
-    })
-}
-
-/// Prepara os itens em paralelo e os consome em ordem. O item `n` reserva
-/// `reservas[n]` até ser consumido; no máximo `simultaneos` ficam em andamento.
-pub(crate) fn preparar_e_consumir<T: Send>(
-    reservas: &[u64],
-    simultaneos: usize,
-    orcamento: u64,
-    preparar: impl Fn(usize) -> EFDResult<T> + Sync,
-    mut consumir: impl FnMut(T) -> EFDResult<()>,
-) -> EFDResult<()> {
-    if simultaneos <= 1 || reservas.len() <= 1 {
-        for n in 0..reservas.len() {
-            consumir(preparar(n)?)?;
-        }
-        return Ok(());
-    }
-
-    let portao = PortaoRam::new(orcamento, simultaneos);
-
-    thread::scope(|escopo| {
-        let (fila, em_ordem) = mpsc::channel();
-        let (portao, preparar) = (&portao, &preparar);
-
-        escopo.spawn(move || {
-            for (n, &reserva) in reservas.iter().enumerate() {
-                let Some(em_voo) = portao.tentar_admitir(reserva) else {
-                    break;
-                };
-                let (envio, pronto) = mpsc::sync_channel(1);
-                if fila.send((pronto, em_voo)).is_err() {
-                    break;
-                }
-                escopo.spawn(move || {
-                    // Sem destinatário: a gravação já parou por erro.
-                    let _ = envio.send(preparar(n));
-                });
-            }
-        });
-
-        let consumo = em_ordem.into_iter().try_for_each(|(pronto, em_voo)| {
-            let item = pronto.recv().map_err(|_| EFDError::ThreadFalhou {
-                contexto: "preparação de arquivo",
-            })??;
-            consumir(item)?;
-            drop(em_voo);
-            Ok(())
-        });
-        if consumo.is_err() {
-            portao.abortar();
-        }
-        consumo
-    })
+    Ok(slots.into_iter().flatten().collect())
 }
 
 /// Resultado de uma thread auxiliar; uma falha dela vira erro.

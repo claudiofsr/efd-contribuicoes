@@ -1,5 +1,7 @@
-//! Formato e E/S dos checkpoints (`.agg`): linha 1 = cabeçalho JSON (curto);
-//! linha 2 = corpo JSON. As chaves de consolidação serializam sem perda.
+//! Formato e E/S dos temporários de cada arquivo.
+//!
+//! `.agg`: linha 1 = cabeçalho JSON (curto); linha 2 = corpo JSON.
+//! `.docs`: linhas de detalhe em lotes `borsh`, lidas um lote por vez.
 
 use std::{
     collections::HashMap,
@@ -8,12 +10,19 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use borsh::BorshDeserialize;
 use serde::{Deserialize, Serialize};
 
-use crate::structures::{
-    analise_dos_creditos::{AcumuladoNatureza, Chaves, Rateio, Valores},
-    consolidacao_cst::{Keys, Values},
+use crate::{
+    DocsFiscais,
+    structures::{
+        analise_dos_creditos::{AcumuladoNatureza, Chaves, Rateio, Valores},
+        consolidacao_cst::{Keys, Values},
+    },
 };
+
+/// Linhas de detalhe por lote: limita a RAM da gravação.
+pub(super) const LINHAS_POR_LOTE: usize = 65_536;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct CabecalhoShard {
@@ -93,6 +102,7 @@ pub(super) fn nome_base(arquivo: &Path) -> String {
 pub(super) struct CaminhosShard {
     pub(super) agg: PathBuf,
     pub(super) xlsx: PathBuf,
+    pub(super) docs: PathBuf,
 }
 
 pub(super) fn caminhos_do_shard(spill_dir: &Path, arquivo: &Path) -> CaminhosShard {
@@ -100,6 +110,7 @@ pub(super) fn caminhos_do_shard(spill_dir: &Path, arquivo: &Path) -> CaminhosSha
     CaminhosShard {
         agg: spill_dir.join(format!("{base}.agg")),
         xlsx: spill_dir.join(format!("{base}.xlsx")),
+        docs: spill_dir.join(format!("{base}.docs")),
     }
 }
 
@@ -136,11 +147,56 @@ pub(super) fn gravar_shard(
     fs::rename(&tmp, path)
 }
 
+/// Grava as linhas de detalhe em lotes (ver [`LeitorDocs`]).
+pub(super) fn gravar_docs(path: &Path, docs: &[DocsFiscais]) -> io::Result<()> {
+    let arquivo = File::create(path).map_err(|e| com_caminho(e, path))?;
+    let mut saida = BufWriter::new(arquivo);
+    for lote in docs.chunks(LINHAS_POR_LOTE) {
+        borsh::to_writer(&mut saida, lote)?;
+    }
+    saida.flush()
+}
+
+/// Devolve, na ordem de gravação, os lotes de um `.docs`.
+pub(super) struct LeitorDocs {
+    entrada: BufReader<File>,
+}
+
+impl LeitorDocs {
+    pub(super) fn abrir(path: &Path) -> io::Result<Self> {
+        let arquivo = File::open(path).map_err(|e| com_caminho(e, path))?;
+        Ok(Self {
+            entrada: BufReader::new(arquivo),
+        })
+    }
+}
+
+impl Iterator for LeitorDocs {
+    type Item = io::Result<Vec<DocsFiscais>>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self.entrada.fill_buf() {
+            Ok([]) => None,
+            Ok(_) => Some(Vec::deserialize_reader(&mut self.entrada)),
+            Err(erro) => Some(Err(erro)),
+        }
+    }
+}
+
 pub(super) fn limpar_spill(dir: &Path) -> io::Result<()> {
+    remover_por_extensao(dir, &["agg", "xlsx", "docs", "tmp"])
+}
+
+/// Os `.docs` já gravados nas saídas só ocupam disco.
+pub(super) fn remover_docs(dir: &Path) -> io::Result<()> {
+    remover_por_extensao(dir, &["docs"])
+}
+
+fn remover_por_extensao(dir: &Path, extensoes: &[&str]) -> io::Result<()> {
     for entrada in fs::read_dir(dir)? {
         let path = entrada?.path();
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        if path.is_file() && matches!(ext, "agg" | "xlsx" | "tmp") {
+        if path.is_file() && extensoes.contains(&ext) {
             fs::remove_file(path)?;
         }
     }

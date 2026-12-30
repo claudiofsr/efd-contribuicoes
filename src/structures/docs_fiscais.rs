@@ -23,7 +23,19 @@ pub struct Informacoes {
     pub all_docs: Vec<DocsFiscais>,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize, PartialEq, Clone, Iterable)]
+/// Os derives de `serde` formatam o CSV e o Excel; os de `borsh` guardam os
+/// valores sem perda nos temporários do modo `--stream`.
+#[derive(
+    Debug,
+    Default,
+    Serialize,
+    Deserialize,
+    borsh::BorshSerialize,
+    borsh::BorshDeserialize,
+    PartialEq,
+    Clone,
+    Iterable,
+)]
 pub struct DocsFiscais {
     #[serde(rename = "Linhas")]
     pub linhas: usize,
@@ -46,6 +58,7 @@ pub struct DocsFiscais {
     #[serde(rename = "Nome do Contribuinte")]
     pub estabelecimento_nome: Option<Arc<str>>,
 
+    #[borsh(serialize_with = "gravar_data", deserialize_with = "ler_data")]
     #[serde(
         rename = "Período de Apuração",
         serialize_with = "serialize_option_datetime_to_excel"
@@ -158,12 +171,14 @@ pub struct DocsFiscais {
     #[serde(rename = "Escrituração Contábil: Nome da Conta")]
     pub nome_da_conta: Option<Arc<str>>,
 
+    #[borsh(serialize_with = "gravar_data", deserialize_with = "ler_data")]
     #[serde(
         rename = "Data da Emissão do Documento Fiscal",
         serialize_with = "serialize_option_datetime_to_excel"
     )]
     pub data_emissao: Option<NaiveDate>,
 
+    #[borsh(serialize_with = "gravar_data", deserialize_with = "ler_data")]
     #[serde(
         rename = "Data da Entrada / Aquisição / Execução ou da Saída / Prestação / Conclusão",
         serialize_with = "serialize_option_datetime_to_excel"
@@ -238,6 +253,23 @@ pub struct DocsFiscais {
         deserialize_with = "csv::invalid_option"
     )]
     pub valor_icms: Option<Decimal>,
+}
+
+/// `NaiveDate` não implementa `borsh`: vai como o número do dia.
+fn gravar_data<W: borsh::io::Write>(
+    data: &Option<NaiveDate>,
+    saida: &mut W,
+) -> borsh::io::Result<()> {
+    borsh::to_writer(saida, &data.map(|d| d.num_days_from_ce()))
+}
+
+fn ler_data<R: borsh::io::Read>(entrada: &mut R) -> borsh::io::Result<Option<NaiveDate>> {
+    <Option<i32> as borsh::BorshDeserialize>::deserialize_reader(entrada)?
+        .map(|dias| {
+            NaiveDate::from_num_days_from_ce_opt(dias)
+                .ok_or_else(|| borsh::io::ErrorKind::InvalidData.into())
+        })
+        .transpose()
 }
 
 impl ExcelExtension for DocsFiscais {

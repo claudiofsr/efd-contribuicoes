@@ -57,7 +57,21 @@ impl fmt::Display for Tributo {
 // ============================================================================
 
 #[repr(u8)] // Opcional: Garante que o enum caiba em um u8 na memória
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Eq,
+    PartialEq,
+    Ord,
+    PartialOrd,
+    Hash,
+    Serialize,
+    Deserialize,
+    borsh::BorshSerialize,
+    borsh::BorshDeserialize,
+)]
+#[borsh(use_discriminant = false)]
 pub enum MesesDoAno {
     #[serde(rename = "Janeiro")]
     Janeiro = 1,
@@ -175,7 +189,17 @@ impl fmt::Display for MesesDoAno {
 // é boa prática manter para indicar que aqueles números são regras imutáveis.
 
 #[repr(u8)] // Opcional: Garante que o enum caiba em um u8 na memória
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    borsh::BorshSerialize,
+    borsh::BorshDeserialize,
+)]
+#[borsh(use_discriminant = false)]
 pub enum IndicadorDeOrigem {
     // Valores explícitos para garantir que o Enum
     // esteja sempre alinhado com a documentação do SPED
@@ -233,7 +257,21 @@ impl fmt::Display for IndicadorDeOrigem {
 
 /// Define o tipo de operação para fins de apuração e ajustes.
 #[repr(u8)] // Opcional: Garante que o enum caiba em um u8 na memória
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Eq,
+    PartialEq,
+    Ord,
+    PartialOrd,
+    Hash,
+    Serialize,
+    Deserialize,
+    borsh::BorshSerialize,
+    borsh::BorshDeserialize,
+)]
+#[borsh(use_discriminant = false)]
 pub enum TipoDeOperacao {
     Entrada = 1,
     Saida = 2,
@@ -353,7 +391,21 @@ impl fmt::Display for ReceitaBruta {
 // ============================================================================
 
 #[repr(u16)]
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Eq,
+    PartialEq,
+    Ord,
+    PartialOrd,
+    Hash,
+    Serialize,
+    Deserialize,
+    borsh::BorshSerialize,
+    borsh::BorshDeserialize,
+)]
+#[borsh(use_discriminant = false)]
 pub enum TipoDeRateio {
     #[serde(rename = "Receita Bruta Não Cumulativa: Tributada no Mercado Interno")]
     RecBrutaNCumTribMercInterno = 1,
@@ -398,7 +450,21 @@ impl fmt::Display for TipoDeRateio {
 // ============================================================================
 
 #[repr(u16)]
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Eq,
+    PartialEq,
+    Ord,
+    PartialOrd,
+    Hash,
+    Serialize,
+    Deserialize,
+    borsh::BorshSerialize,
+    borsh::BorshDeserialize,
+)]
+#[borsh(use_discriminant = false)]
 pub enum TipoDeCredito {
     #[serde(rename = "Alíquota Básica")]
     AliquotaBasica = 1,
@@ -504,7 +570,20 @@ impl fmt::Display for TipoDeCredito {
 /// Representa o Código do Crédito (XYY) informado nos Blocos M e 1.
 /// X (centena) = Tipo de Rateio (1 a 4).
 /// YY (resto)  = Tipo de Crédito (01 a 99).
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Eq,
+    PartialEq,
+    Ord,
+    PartialOrd,
+    Hash,
+    Serialize,
+    Deserialize,
+    borsh::BorshSerialize,
+    borsh::BorshDeserialize,
+)]
 pub struct CodigoDoCredito {
     pub rateio: TipoDeRateio,
     pub credito: TipoDeCredito,
@@ -561,7 +640,17 @@ impl fmt::Display for CodigoDoCredito {
 
 /// 4.3.1 - Tabela Tipo do Item.
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    borsh::BorshSerialize,
+    borsh::BorshDeserialize,
+)]
+#[borsh(use_discriminant = false)]
 pub enum TipoDoItem {
     #[serde(rename = "Mercadoria para Revenda")]
     MercadoriaParaRevenda = 0,
@@ -875,7 +964,21 @@ pub fn obter_natureza_da_bc(
 // ============================================================================
 
 #[repr(u16)]
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Eq,
+    PartialEq,
+    Ord,
+    PartialOrd,
+    Hash,
+    Serialize,
+    Deserialize,
+    borsh::BorshSerialize,
+    borsh::BorshDeserialize,
+)]
+#[borsh(use_discriminant = false)]
 pub enum NaturezaBaseCalculo {
     #[serde(rename = "Aquisição de Bens para Revenda")]
     AquisicaoBensRevenda = 1,
@@ -1342,7 +1445,21 @@ pub fn cred_presumido(aliq_pis: Option<Decimal>, aliq_cof: Option<Decimal>) -> b
 /// - `Rec` -> Receita | `Cred` -> Crédito | `MI` -> Mercado Interno
 /// - `Exp` -> Exportação | `Aq` -> Aquisição | `ST` -> Subst. Tributária
 #[repr(u16)]
-#[derive(Debug, Clone, Copy, Ord, PartialOrd, Eq, PartialEq, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Ord,
+    PartialOrd,
+    Eq,
+    PartialEq,
+    Hash,
+    Serialize,
+    Deserialize,
+    borsh::BorshSerialize,
+    borsh::BorshDeserialize,
+)]
+#[borsh(use_discriminant = false)]
 pub enum CodigoSituacaoTributaria {
     // --- Saídas (01-49) ---
     /// Operação Tributável com Alíquota Básica

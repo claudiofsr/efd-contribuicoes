@@ -319,6 +319,11 @@ impl AppConfig {
         self.output_dir.join(&self.base_name).with_extension("xlsx")
     }
 
+    /// Há linhas de detalhe a gravar (Excel principal ou CSV).
+    pub fn grava_detalhe(&self) -> bool {
+        !self.no_excel || self.print_csv
+    }
+
     /// Onde ficam os temporários do Excel: `--tmp-dir`; sem ele, a pasta de saída
     /// no modo `--stream` e, no modo padrão, o do sistema (`None`).
     pub fn dir_temporario(&self) -> Option<&Path> {

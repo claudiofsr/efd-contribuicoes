@@ -12,7 +12,8 @@ use indicatif::MultiProgress;
 use super::{
     super::analisar_arquivo,
     checkpoint::{
-        CabecalhoShard, CorpoShard, NatShard, caminhos_do_shard, gravar_shard, ordenar_por_chave,
+        CabecalhoShard, CorpoShard, NatShard, caminhos_do_shard, gravar_docs, gravar_shard,
+        ordenar_por_chave,
     },
 };
 use crate::{
@@ -40,15 +41,12 @@ fn processar_arquivo(
     let cst = acumular_cst(&info.all_docs);
     let nat = acumular_natureza(&info.all_docs);
 
-    let selecionados = info
-        .all_docs
-        .iter()
-        .filter(|doc| should_keep_record(doc, config))
-        .count();
+    // Os acumuladores já viram todas as linhas: ficam só as de detalhe.
+    info.all_docs.retain(|doc| should_keep_record(doc, config));
+    let selecionados = info.all_docs.len();
 
     if documentos > 0 && config.xlsx_mensal {
         let consolidacao = finalizar_consolidacao(config, cst.clone(), nat.clone())?;
-        info.all_docs.retain(|doc| should_keep_record(doc, config));
         numerar_linhas(&mut info.all_docs, 0);
 
         let tmp = paths.xlsx.with_extension("xlsx.tmp");
@@ -62,6 +60,11 @@ fn processar_arquivo(
             multi,
         )?;
         fs::rename(&tmp, &paths.xlsx)?;
+    }
+
+    // Lidos na gravação das saídas, sem analisar o arquivo outra vez.
+    if documentos > 0 && config.grava_detalhe() {
+        gravar_docs(&paths.docs, &info.all_docs)?;
     }
 
     let cab = CabecalhoShard {
@@ -88,16 +91,15 @@ pub(super) fn mapear(
     spill_dir: &Path,
     files: &[PathBuf],
     planejamento: PlanejamentoParalelo,
-) -> EFDResult<Vec<u64>> {
+) -> EFDResult<()> {
     let total = files.len();
     let multi = MultiProgress::new();
     let pool = criar_pool_rayon(planejamento.threads_pool, "streaming")?;
 
     let inicio = Instant::now();
-    let processados =
-        processar_arquivos_em_paralelo(files, &pool, planejamento, |index, arquivo| {
-            processar_arquivo(config, spill_dir, &multi, arquivo, index, total)
-        })?;
+    processar_arquivos_em_paralelo(files, &pool, planejamento, |index, arquivo| {
+        processar_arquivo(config, spill_dir, &multi, arquivo, index, total)
+    })?;
     log::debug!(
         "MAP streaming: {} arquivos, {} simultâneo(s), {} threads Rayon, {:?}.",
         files.len(),
@@ -105,5 +107,5 @@ pub(super) fn mapear(
         planejamento.threads_pool,
         inicio.elapsed()
     );
-    Ok(processados.estimativas)
+    Ok(())
 }

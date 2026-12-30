@@ -60,6 +60,9 @@ Ao final, estas informações são padronizadas em Excel e CSV e escritas em arq
 
     RUST_LOG=trace cargo run
 
+    # Debug
+    command time -v efd-contribuicoes -d -spor 1 8 2>&1 >/dev/null | grep -aE 'DEBUG|Elapsed|Maximum'
+
     # Teste de Debug:
     cargo run -- -d -f
 */

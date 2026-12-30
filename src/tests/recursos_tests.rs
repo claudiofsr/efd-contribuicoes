@@ -156,8 +156,7 @@ fn processar_arquivos_em_paralelo_limita_concorrencia_e_preserva_ordem() -> EFDR
             thread::sleep(std::time::Duration::from_millis(10));
             ativos.fetch_sub(1, Ordering::SeqCst);
             Ok(idx * 10)
-        })?
-        .resultados;
+        })?;
 
     assert!(pico_ativos.load(Ordering::SeqCst) <= 2);
     assert_eq!(resultados, vec![0, 10, 20, 30, 40, 50]);
@@ -206,7 +205,7 @@ fn com_tempo_limite(f: impl FnOnce() + Send + 'static) {
 #[test]
 fn admissao_com_zero_arquivos_em_voo_garante_progresso() {
     com_tempo_limite(|| {
-        let portao = PortaoRam::new(u64::MAX, usize::MAX);
+        let portao = PortaoRam::new(u64::MAX);
         // Mesmo sob qualquer pressão externa, em_voo==0 admite.
         assert!(portao.tentar_admitir(1).is_some());
     });
@@ -220,7 +219,7 @@ fn admissao_com_zero_arquivos_em_voo_garante_progresso() {
 fn bug1_regressao_admissao_serializa_sem_estouro_simultaneo() {
     com_tempo_limite(|| {
         const WORKERS: usize = 4;
-        let portao = PortaoRam::new(u64::MAX, usize::MAX);
+        let portao = PortaoRam::new(u64::MAX);
         let barreira = std::sync::Barrier::new(WORKERS);
         let ativos = AtomicUsize::new(0);
         let max_ativos = AtomicUsize::new(0);
@@ -259,7 +258,7 @@ fn bug1_regressao_admissao_serializa_sem_estouro_simultaneo() {
 #[test]
 fn bug1_regressao_abortar_desbloqueia_espera_sem_admitir() {
     com_tempo_limite(|| {
-        let portao = PortaoRam::new(u64::MAX, usize::MAX);
+        let portao = PortaoRam::new(u64::MAX);
         let _guarda_em_voo = portao
             .tentar_admitir(1)
             .expect("primeiro arquivo deve ser admitido");
@@ -324,7 +323,7 @@ fn reservas_de_ram_limitam_os_arquivos_em_voo() -> EFDResult<()> {
 #[test]
 fn arquivo_maior_que_o_orcamento_e_admitido_sozinho() {
     com_tempo_limite(|| {
-        let portao = PortaoRam::new(10, usize::MAX);
+        let portao = PortaoRam::new(10);
         assert!(portao.tentar_admitir(1000).is_some());
     });
 }
@@ -366,7 +365,7 @@ fn calibracao_usa_o_consumo_medido_com_margem() {
 #[test]
 fn ram_retida_conta_no_orcamento() {
     com_tempo_limite(|| {
-        let portao = std::sync::Arc::new(PortaoRam::new(100, usize::MAX));
+        let portao = std::sync::Arc::new(PortaoRam::new(100));
         portao.reter(80);
         let primeiro = portao.tentar_admitir(10).expect("sozinho sempre admite");
 
@@ -379,20 +378,6 @@ fn ram_retida_conta_no_orcamento() {
         assert!(rx.recv().expect("admitido após liberar"));
         let _ = espera.join();
     });
-}
-
-#[test]
-fn estimativas_acompanham_os_arquivos() -> EFDResult<()> {
-    let tmps = [arquivo_ficticio(100), arquivo_ficticio(300)];
-    let files: Vec<PathBuf> = tmps.iter().map(|t| t.path().to_path_buf()).collect();
-    let pool = criar_pool_rayon(2, "teste_estimativas")?;
-
-    let feitos = processar_arquivos_em_paralelo(&files, &pool, plano(2, u64::MAX), |i, _| Ok(i))?;
-
-    assert_eq!(feitos.resultados, [0, 1]);
-    let fixas = files.iter().map(|f| estimar_ram(f, RAM_POR_BYTE_EFD));
-    assert_eq!(feitos.estimativas, fixas.collect::<Vec<_>>());
-    Ok(())
 }
 
 #[test]
@@ -455,70 +440,6 @@ fn jobs_limita_os_arquivos_e_nao_as_threads() {
         assert_eq!(plan.arquivos_simultaneos, arquivos, "--jobs {jobs:?}");
         assert_eq!(plan.threads_pool, cpus(), "--jobs {jobs:?}");
     }
-}
-
-#[test]
-fn preparar_e_consumir_mantem_a_ordem_e_limita_os_itens_em_andamento() -> EFDResult<()> {
-    let reservas = [10; 8];
-
-    // (--jobs, orçamento, máximo esperado em RAM)
-    for (simultaneos, orcamento, teto) in [(1, u64::MAX, 1), (3, u64::MAX, 3), (8, 25, 2)] {
-        let em_voo = AtomicUsize::new(0);
-        let maximo = AtomicUsize::new(0);
-        let mut saida = Vec::new();
-
-        preparar_e_consumir(
-            &reservas,
-            simultaneos,
-            orcamento,
-            |n| {
-                maximo.fetch_max(em_voo.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
-                // Os primeiros demoram mais: terminam fora de ordem.
-                thread::sleep(Duration::from_millis(2 * (8 - n as u64)));
-                Ok(n)
-            },
-            |n| {
-                saida.push(n);
-                em_voo.fetch_sub(1, Ordering::SeqCst);
-                Ok(())
-            },
-        )?;
-
-        assert_eq!(saida, (0..8).collect::<Vec<_>>());
-        assert!(
-            maximo.load(Ordering::SeqCst) <= teto,
-            "--jobs {simultaneos}"
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn preparar_e_consumir_para_no_primeiro_erro() {
-    let falhar_em = |alvo: usize, item: usize| {
-        if item == alvo {
-            Err(EFDError::Other("falha".into()))
-        } else {
-            Ok(item)
-        }
-    };
-
-    com_tempo_limite(move || {
-        for simultaneos in [1, 2, 4] {
-            for (erro_ao_preparar, erro_ao_consumir) in [(1, 9), (9, 1)] {
-                let mut consumidos = Vec::new();
-                let resultado = preparar_e_consumir(
-                    &[1; 6],
-                    simultaneos,
-                    u64::MAX,
-                    |n| falhar_em(erro_ao_preparar, n),
-                    |n| falhar_em(erro_ao_consumir, n).map(|n| consumidos.push(n)),
-                );
-                assert!(resultado.is_err());
-                assert_eq!(consumidos, [0]);
-            }
-        }
-    });
 }
 
 #[test]

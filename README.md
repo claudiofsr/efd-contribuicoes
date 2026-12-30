@@ -84,7 +84,7 @@ São localizados, inclusive em subdiretórios, os arquivos no padrão `PISCOFINS
 
 ## Modo streaming
 
-Indicado para muitos arquivos ou arquivos grandes. Gera os mesmos arquivos do modo padrão, com uso limitado de RAM: cada EFD é reduzido a um checkpoint (`.agg`) em `novo/spill/` e, depois da consolidação, relido um por vez para gravar o CSV e o Excel.
+Indicado para muitos arquivos ou arquivos grandes. Gera os mesmos arquivos do modo padrão, com uso limitado de RAM: cada EFD é analisado uma única vez e vira um checkpoint (`.agg`) e as linhas de detalhe (`.docs`) em `novo/spill/`. Depois da consolidação, as linhas são lidas em lotes para gravar o CSV e o Excel; os `.docs` são removidos ao final.
 
 ```console
 efd-contribuicoes -s -r 1 100                      # mesmo Excel do modo padrão
@@ -99,10 +99,10 @@ efd-contribuicoes -s -r 1 100 --xlsx-mensal -n     # somente os Excel por arquiv
 - Um arquivo maior que o orçamento é analisado sozinho, com aviso; o consumo de um único arquivo não é limitado.
 - Para o menor consumo na escrita do Excel, use `-m constant-memory`. No streaming, `in-memory` equivale a `low-memory`.
 - Temporários do Excel: com `-s` ficam em `novo/`; sem `-s`, no diretório do sistema (`TMPDIR` ou `/tmp`). `--tmp-dir DIR` vale nos dois modos.
-- Na gravação das saídas, o `-s` relê vários arquivos em paralelo, enquanto couberem no orçamento de RAM e no limite de `--jobs`, e grava CSV e Excel em paralelo, na ordem global.
+- Na gravação das saídas, o `-s` não volta a analisar os arquivos: lê os `.docs` na ordem global e grava CSV e Excel em paralelo. Os `.docs` ocupam espaço em disco até o fim da gravação.
 - A coluna `Linhas` é contínua a partir de 2, contada após os filtros; cada Excel de `--xlsx-mensal` reinicia em 2.
 
-> **Atenção:** cada execução em streaming começa removendo os arquivos `.agg`, `.xlsx` e `.tmp` de `novo/spill/`. Não há retomada de uma execução anterior. Copie o que quiser preservar antes de executar novamente.
+> **Atenção:** cada execução em streaming começa removendo os arquivos `.agg`, `.docs`, `.xlsx` e `.tmp` de `novo/spill/`. Não há retomada de uma execução anterior. Copie o que quiser preservar antes de executar novamente.
 
 ## Chaves de acesso
 

@@ -1,6 +1,6 @@
-use super::{checkpoint::*, reducao::barras_da_releitura};
+use super::{checkpoint::*, reducao::ler_adiante};
 use crate::{
-    AppConfig, EFDResult, analyze_one_file,
+    AppConfig, DocsFiscais, EFDError, EFDResult, analyze_one_file,
     structures::{
         analise_dos_creditos::{Chaves, Rateio, acumular_natureza},
         consolidacao_cst::{Keys, Values, acumular_cst},
@@ -16,6 +16,7 @@ use crate::{
 use crate::{ExcelMemoryMode, mesclar_cst};
 use indicatif::MultiProgress;
 use indicatif::ProgressDrawTarget;
+use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use std::{collections::BTreeMap, io::Read};
 use std::{
@@ -446,25 +447,9 @@ fn dir_temporario_depende_do_modo_e_de_tmp_dir() {
     }
 }
 
-/// Regressão: as barras da releitura sobrescreviam a barra do Excel.
+/// Com arquivos distintos em paralelo, as saídas seguem iguais às do modo padrão.
 #[test]
-fn releitura_so_desenha_barras_sem_o_excel() {
-    for excel_ativo in [true, false] {
-        let terminal = indicatif::InMemoryTerm::new(10, 80);
-        let alvo = ProgressDrawTarget::term_like(Box::new(terminal.clone()));
-        let multi = barras_da_releitura(excel_ativo, alvo);
-        let barra = multi.add(indicatif::ProgressBar::new(1));
-        barra.inc(1);
-        barra.finish();
-
-        assert_eq!(terminal.contents().is_empty(), excel_ativo);
-    }
-}
-
-/// Com arquivos distintos e a leitura antecipada, as saídas seguem iguais às do
-/// modo padrão.
-#[test]
-fn stream_com_leitura_antecipada_gera_as_mesmas_saidas() -> EFDResult<()> {
+fn stream_com_arquivos_distintos_gera_as_mesmas_saidas() -> EFDResult<()> {
     let base = tempfile::tempdir()?;
     let copias: Vec<PathBuf> = (0..4)
         .map(|i| base.path().join(format!("efd{i}.txt")))
@@ -555,4 +540,83 @@ fn arquivo_todo_filtrado_mantem_o_cabecalho() -> EFDResult<()> {
     assert_eq!(linhas, 0);
     assert!(relatorio.contains("EFD 01: "));
     Ok(())
+}
+
+/// Os `.docs` preservam cada campo, inclusive a diferença entre ausente e zero,
+/// e são lidos em lotes.
+#[test]
+fn docs_ida_e_volta_sem_perdas_e_em_lotes() -> EFDResult<()> {
+    let multi = MultiProgress::with_draw_target(ProgressDrawTarget::hidden());
+    let info = analyze_one_file(&multi, Path::new("examples/efd_data_random"), 0, 1)?;
+    let mut docs = info.all_docs;
+    docs[0].valor_item = None;
+    docs[0].valor_iss = Some(Decimal::ZERO);
+
+    let copias = LINHAS_POR_LOTE / docs.len() + 1;
+    let docs: Vec<DocsFiscais> = std::iter::repeat_n(docs, copias).flatten().collect();
+
+    let tmp = tempfile::NamedTempFile::new()?;
+    gravar_docs(tmp.path(), &docs)?;
+    let lotes = LeitorDocs::abrir(tmp.path())?.collect::<std::io::Result<Vec<_>>>()?;
+
+    assert_eq!(lotes.len(), 2);
+    assert!(lotes.iter().all(|lote| lote.len() <= LINHAS_POR_LOTE));
+    assert!(lotes.into_iter().flatten().eq(docs));
+    Ok(())
+}
+
+#[test]
+fn docs_truncado_e_erro() -> EFDResult<()> {
+    let tmp = tempfile::NamedTempFile::new()?;
+    gravar_docs(tmp.path(), &[DocsFiscais::default()])?;
+    let bytes = fs::read(tmp.path())?;
+    fs::write(tmp.path(), &bytes[..bytes.len() - 1])?;
+
+    assert!(LeitorDocs::abrir(tmp.path())?.any(|lote| lote.is_err()));
+    Ok(())
+}
+
+#[test]
+fn stream_remove_os_docs_depois_de_gravar_as_saidas() -> EFDResult<()> {
+    let base = tempfile::tempdir()?;
+    let config = AppConfig {
+        all_files: vec![PathBuf::from("examples/efd_data_random")],
+        output_dir: base.path().join("saida"),
+        no_excel: true,
+        print_csv: true,
+        stream: true,
+        ..Default::default()
+    };
+    crate::executar_programa(&config, &mut Vec::new())?;
+
+    let paths = caminhos_do_shard(&config.spill_dir(), &config.all_files[0]);
+    assert!(paths.agg.is_file());
+    assert!(!paths.docs.exists());
+    Ok(())
+}
+
+#[test]
+fn ler_adiante_mantem_a_ordem_e_para_no_primeiro_erro() {
+    for (erro_na_leitura, erro_no_consumo) in [(9, 9), (2, 9), (9, 2)] {
+        let itens = (0..6).map(|n| {
+            if n == erro_na_leitura {
+                Err(std::io::Error::other("leitura"))
+            } else {
+                Ok(n)
+            }
+        });
+        let mut consumidos = Vec::new();
+
+        let resultado = ler_adiante(itens, |n| {
+            if n == erro_no_consumo {
+                return Err(EFDError::Other("consumo".into()));
+            }
+            consumidos.push(n);
+            Ok(())
+        });
+
+        let esperados = erro_na_leitura.min(erro_no_consumo).min(6);
+        assert_eq!(consumidos, (0..esperados).collect::<Vec<_>>());
+        assert_eq!(resultado.is_ok(), esperados == 6);
+    }
 }

@@ -99,7 +99,6 @@ fn analisar_todos(
                 nat,
             }))
         })?
-        .resultados
         .into_iter()
         .flatten()
         .collect();

@@ -1,4 +1,4 @@
-//! Portão de admissão: reservas de RAM e teto de arquivos em andamento.
+//! Portão de admissão por reservas de RAM.
 
 use std::{
     sync::{Condvar, Mutex, MutexGuard},
@@ -21,8 +21,6 @@ struct EstadoAdmissao {
 /// um arquivo ou abortar por erro.
 pub(super) struct PortaoRam {
     orcamento: u64,
-    /// Teto de arquivos admitidos ao mesmo tempo (`--jobs`).
-    maximo: usize,
     estado: Mutex<EstadoAdmissao>,
     condvar: Condvar,
 }
@@ -42,10 +40,9 @@ impl Drop for GuardaEmVoo<'_> {
 }
 
 impl PortaoRam {
-    pub(super) fn new(orcamento: u64, maximo: usize) -> Self {
+    pub(super) fn new(orcamento: u64) -> Self {
         Self {
             orcamento,
-            maximo: maximo.max(1),
             estado: Mutex::new(EstadoAdmissao {
                 em_voo: 0,
                 reservado: 0,
@@ -76,7 +73,7 @@ impl PortaoRam {
         self.condvar.notify_all();
     }
 
-    /// Aguarda haver vaga, `reserva` caber no orçamento e não haver pressão de RAM.
+    /// Aguarda até que `reserva` caiba no orçamento e não haja pressão de RAM.
     /// Sem arquivos em voo admite sempre (progresso garantido).
     ///
     /// A checagem de pressão lê `/proc` (I/O) e por isso roda FORA do mutex,
@@ -110,8 +107,7 @@ impl PortaoRam {
                 .reservado
                 .saturating_add(estado.retido)
                 .saturating_add(reserva);
-            if estado.em_voo > 0 && (estado.em_voo >= self.maximo || comprometido > self.orcamento)
-            {
+            if estado.em_voo > 0 && comprometido > self.orcamento {
                 let (guard, _) = self
                     .condvar
                     .wait_timeout(estado, Duration::from_millis(200))
