@@ -96,9 +96,11 @@ pub fn executar_programa(config: &AppConfig, write: &mut dyn Write) -> EFDResult
             });
             log::debug!("Geração XLSX: {:?}.", inicio_xlsx.elapsed());
 
-            let res_csv = handle_csv
-                .join()
-                .unwrap_or_else(|_| Err(EFDError::Other("falha na thread de escrita CSV".into())));
+            let res_csv = handle_csv.join().unwrap_or({
+                Err(EFDError::ThreadFalhou {
+                    contexto: "escrita do CSV",
+                })
+            });
             (res_xlsx, res_csv)
         })
     } else {
@@ -136,7 +138,14 @@ pub fn executar_programa(config: &AppConfig, write: &mut dyn Write) -> EFDResult
         (res_xlsx, res_csv)
     };
 
-    res_xlsx?;
+    if let Err(erro_xlsx) = res_xlsx {
+        if let Err(erro_csv) = res_csv {
+            // XLSX e CSV podem ter rodado em paralelo; ambas as causas
+            // importam para o diagnóstico e não devem ser perdidas.
+            log::error!("Falha adicional na geração do CSV: {erro_csv}");
+        }
+        return Err(erro_xlsx);
+    }
     res_csv?;
     Ok(filtered_lines)
 }
@@ -210,6 +219,33 @@ pub(crate) fn imprimir_resumo_periodo(dates: &[NaiveDate], write: &mut dyn Write
 // Analyze all Sped EFD files
 // ============================================================================
 
+/// Chave de ordem global dos arquivos analisados: (cnpj_base, ano, mês,
+/// ordem de entrada). O derive(Ord) compara lexicograficamente na ordem
+/// dos campos, com early exit por campo — mesmo custo do comparador
+/// manual, porém tipado e sem estourar o limite de argumentos do clippy.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct OrdemGlobal<'a> {
+    pub cnpj: &'a str,
+    pub ano: i32,
+    pub mes: u32,
+    pub ordem: usize,
+}
+
+/// Fonte única da ordem global entre os modos padrão (`analyze_all`) e
+/// `--stream` (`spill`), eliminando a duplicação de critério que já
+/// divergiu entre os relatórios dos dois modos.
+pub(crate) trait ChaveOrdemGlobal {
+    fn chave_ordem_global(&self) -> OrdemGlobal<'_>;
+
+    /// Comparação entre dois elementos pela chave de ordem. Materializa
+    /// as chaves como temporários de pilha dentro da comparação — zero
+    /// alocação e o mesmo custo do derive(Ord). Existir como método da
+    /// trait evita que cada call-site repita o critério.
+    fn cmp_chave(&self, outra: &Self) -> std::cmp::Ordering {
+        self.chave_ordem_global().cmp(&outra.chave_ordem_global())
+    }
+}
+
 struct ArquivoAnalisado {
     ordem_original: usize,
     /// Nome do arquivo, preservado mesmo que os filtros removam todas as linhas.
@@ -217,6 +253,17 @@ struct ArquivoAnalisado {
     info: Informacoes,
     cst: AcumuladoCST,
     nat: AcumuladoNatureza,
+}
+
+impl ChaveOrdemGlobal for ArquivoAnalisado {
+    fn chave_ordem_global(&self) -> OrdemGlobal<'_> {
+        OrdemGlobal {
+            cnpj: &self.info.cnpj_base,
+            ano: self.info.periodo_de_apuracao.year(),
+            mes: self.info.periodo_de_apuracao.month(),
+            ordem: self.ordem_original,
+        }
+    }
 }
 
 fn analyze_all_files(
@@ -279,24 +326,7 @@ fn analyze_all_files(
 
     // Mesma ordem global do modo `--stream`: (cnpj_base, ano, mes, ordem_original).
     pool.install(|| {
-        analisados.par_sort_unstable_by(|a, b| {
-            a.info
-                .cnpj_base
-                .cmp(&b.info.cnpj_base)
-                .then_with(|| {
-                    a.info
-                        .periodo_de_apuracao
-                        .year()
-                        .cmp(&b.info.periodo_de_apuracao.year())
-                })
-                .then_with(|| {
-                    a.info
-                        .periodo_de_apuracao
-                        .month()
-                        .cmp(&b.info.periodo_de_apuracao.month())
-                })
-                .then_with(|| a.ordem_original.cmp(&b.ordem_original))
-        });
+        analisados.par_sort_unstable_by(|a, b| a.cmp_chave(b));
     });
 
     // Arquivo único: finaliza uma só vez, sem clonar acumuladores.

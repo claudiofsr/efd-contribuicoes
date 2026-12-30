@@ -25,8 +25,9 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AppConfig, DocsFiscais, EFDError, EFDResult, ExcelEmFluxo, Informacoes, ResultExt,
     analyze_all::{
-        Consolidacao, EscritorCsv, escrever_cabecalho, escrever_tabelas, finalizar_consolidacao,
-        imprimir_resumo_periodo, numerar_linhas, print_arquivos_selecionados, should_keep_record,
+        ChaveOrdemGlobal, Consolidacao, EscritorCsv, OrdemGlobal, escrever_cabecalho,
+        escrever_tabelas, finalizar_consolidacao, imprimir_resumo_periodo, numerar_linhas,
+        print_arquivos_selecionados, should_keep_record,
     },
     analyze_one_file,
     structures::{
@@ -288,6 +289,17 @@ struct ItemShard {
     arquivo: PathBuf,
 }
 
+impl ChaveOrdemGlobal for ItemShard {
+    fn chave_ordem_global(&self) -> OrdemGlobal<'_> {
+        OrdemGlobal {
+            cnpj: &self.cab.cnpj_base,
+            ano: self.cab.ano,
+            mes: self.cab.mes,
+            ordem: self.index,
+        }
+    }
+}
+
 /// Lê só a 1ª linha de cada `.agg` e devolve os arquivos com documentos na ordem
 /// do modo padrão: (cnpj base, ano, mês, ordem dos arquivos).
 fn listar_itens(spill_dir: &Path, files: &[PathBuf]) -> EFDResult<Vec<ItemShard>> {
@@ -295,9 +307,7 @@ fn listar_itens(spill_dir: &Path, files: &[PathBuf]) -> EFDResult<Vec<ItemShard>
 
     for (index, arquivo) in files.iter().enumerate() {
         let agg = caminhos_do_shard(spill_dir, arquivo).agg;
-        let cab = ler_cabecalho(&agg).map_loc(|_| {
-            EFDError::Other(format!("temporário ausente ou inválido: {}", agg.display()))
-        })?;
+        let cab = ler_cabecalho(&agg).map_loc(|_| EFDError::ShardCorrupto { path: agg.clone() })?;
         if cab.documentos > 0 {
             itens.push(ItemShard {
                 index,
@@ -308,14 +318,7 @@ fn listar_itens(spill_dir: &Path, files: &[PathBuf]) -> EFDResult<Vec<ItemShard>
         }
     }
 
-    itens.sort_by(|a, b| {
-        (&a.cab.cnpj_base, a.cab.ano, a.cab.mes, a.index).cmp(&(
-            &b.cab.cnpj_base,
-            b.cab.ano,
-            b.cab.mes,
-            b.index,
-        ))
-    });
+    itens.sort_by(|a, b| a.cmp_chave(b));
 
     Ok(itens)
 }
@@ -484,9 +487,11 @@ fn gravar_saidas(
                 excel.escrever(&docs)?;
             }
             tarefa_csv.map_or(Ok(()), |tarefa| {
-                tarefa
-                    .join()
-                    .unwrap_or_else(|_| Err(EFDError::Other("falha na thread do CSV".into())))
+                tarefa.join().unwrap_or({
+                    Err(EFDError::ThreadFalhou {
+                        contexto: "escrita do CSV",
+                    })
+                })
             })
         })
     })?;

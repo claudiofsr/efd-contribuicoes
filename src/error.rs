@@ -305,6 +305,14 @@ pub enum EFDError {
     #[error("Outro erro subjacente: {0}")]
     Other(String), // Wrapped boxed error
 
+    /// Checkpoint `.agg` ausente, corrompido ou ilegível no modo `--stream`.
+    #[error("Checkpoint de consolidação ausente ou inválido: {path:?}")]
+    ShardCorrupto { path: PathBuf },
+
+    /// Thread de trabalho encerrada sem entregar resultado (join falhou).
+    #[error("Falha em thread de trabalho: {contexto}")]
+    ThreadFalhou { contexto: &'static str },
+
     /// Variante para encapsular o erro com sua localização na fonte
     #[error("Erro em {file}:{line}\n=> {source}")]
     Position {

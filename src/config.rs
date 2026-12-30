@@ -168,7 +168,23 @@ impl AppConfig {
             require_literal_leading_dot: false,
         };
 
-        let mut paths: Vec<PathBuf> = glob_with(pattern, options)?.flatten().collect();
+        let mut paths: Vec<PathBuf> = Vec::new();
+        let mut erros_glob = 0usize;
+        for resultado in glob_with(pattern, options)? {
+            match resultado {
+                Ok(path) => paths.push(path),
+                Err(e) => {
+                    erros_glob += 1;
+                    log::warn!("Arquivo ignorado na busca: {e}");
+                }
+            }
+        }
+        if erros_glob > 0 {
+            log::warn!(
+                "{erros_glob} entrada(s) ignorada(s) na busca por '{}'.",
+                pattern
+            );
+        }
         paths.sort();
 
         Ok(paths)

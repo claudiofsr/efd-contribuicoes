@@ -232,42 +232,63 @@ impl PortaoRam {
 
     /// Aguarda até que `reserva` caiba no orçamento e não haja pressão de RAM.
     /// Sem arquivos em voo admite sempre (progresso garantido).
+    ///
+    /// A checagem de pressão lê `/proc` (I/O) e por isso roda FORA do mutex,
+    /// evitando serializar as threads em espera em acesso a disco. O orçamento
+    /// segue sendo validado sob a trava, com reavaliação a cada despertar do
+    /// `Condvar`; a leitura de `em_voo` é apenas um snapshot para decidir se a
+    /// checagem de pressão é necessária.
     fn tentar_admitir(&self, reserva: u64) -> Option<GuardaEmVoo<'_>> {
-        let mut estado = self.travar();
+        loop {
+            // Snapshot barato do estado, sem I/O.
+            let em_voo = {
+                let estado = self.travar();
+                if estado.abortar {
+                    return None;
+                }
+                estado.em_voo
+            };
 
-        while !estado.abortar
-            && estado.em_voo > 0
-            && (estado
-                .reservado
-                .saturating_add(estado.retido)
-                .saturating_add(reserva)
-                > self.orcamento
-                || sob_pressao_ram())
-        {
-            let (guard, _) = self
-                .condvar
-                .wait_timeout(estado, Duration::from_millis(200))
-                .expect("mutex de admissão não deve ser envenenado");
-            estado = guard;
+            // I/O de pressão fora do mutex; só com arquivos em voo
+            // (sem arquivos em voo o progresso é garantido, como antes).
+            if em_voo > 0 && sob_pressao_ram() {
+                std::thread::sleep(Duration::from_millis(200));
+                continue;
+            }
+
+            let mut estado = self.travar();
+            if estado.abortar {
+                return None;
+            }
+            if estado.em_voo > 0
+                && estado
+                    .reservado
+                    .saturating_add(estado.retido)
+                    .saturating_add(reserva)
+                    > self.orcamento
+            {
+                let (guard, _) = self
+                    .condvar
+                    .wait_timeout(estado, Duration::from_millis(200))
+                    .expect("mutex de admissão não deve ser envenenado");
+                estado = guard;
+                continue;
+            }
+
+            estado.em_voo += 1;
+            estado.reservado = estado.reservado.saturating_add(reserva);
+            log::debug!(
+                "Análise admitida: reserva {}; em análise {} ({}); retido {}.",
+                formatar_bytes(reserva),
+                estado.em_voo,
+                formatar_bytes(estado.reservado),
+                formatar_bytes(estado.retido),
+            );
+            return Some(GuardaEmVoo {
+                portao: self,
+                reserva,
+            });
         }
-
-        if estado.abortar {
-            return None;
-        }
-
-        estado.em_voo += 1;
-        estado.reservado = estado.reservado.saturating_add(reserva);
-        log::debug!(
-            "Análise admitida: reserva {}; em análise {} ({}); retido {}.",
-            formatar_bytes(reserva),
-            estado.em_voo,
-            formatar_bytes(estado.reservado),
-            formatar_bytes(estado.retido),
-        );
-        Some(GuardaEmVoo {
-            portao: self,
-            reserva,
-        })
     }
 }
 
