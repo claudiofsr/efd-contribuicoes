@@ -22,17 +22,19 @@ use chrono::{Datelike, NaiveDate};
 use indicatif::{MultiProgress, ProgressDrawTarget};
 use serde::{Deserialize, Serialize};
 
+use crate::orchestrator::{ConsolidacaoGlobal, escrever_relatorio_arquivo};
+
 use crate::{
     AppConfig, DocsFiscais, EFDError, EFDResult, ExcelEmFluxo, Informacoes, ResultExt,
     analyze_all::{
-        ChaveOrdemGlobal, Consolidacao, EscritorCsv, OrdemGlobal, escrever_cabecalho,
-        escrever_tabelas, finalizar_consolidacao, imprimir_resumo_periodo, numerar_linhas,
+        ChaveOrdemGlobal, Consolidacao, EscritorCsv, OrdemGlobal, escrever_tabelas,
+        finalizar_consolidacao, imprimir_resumo_periodo, numerar_linhas,
         print_arquivos_selecionados, should_keep_record,
     },
     analyze_one_file,
     structures::{
         analise_dos_creditos::{AcumuladoNatureza, Chaves, Rateio, Valores, acumular_natureza},
-        consolidacao_cst::{AcumuladoCST, Keys, Values, acumular_cst, mesclar_cst},
+        consolidacao_cst::{AcumuladoCST, Keys, Values, acumular_cst},
     },
     sysmem::{
         PlanejamentoParalelo, cabem_dois_arquivos, criar_pool_rayon, planejar_paralelismo,
@@ -331,21 +333,10 @@ fn consolidar_itens(
     itens: &[ItemShard],
     write: &mut dyn Write,
 ) -> EFDResult<Consolidacao> {
-    let mut cst: AcumuladoCST = HashMap::new();
-    let mut nat = AcumuladoNatureza::default();
-    let mut periodos: Vec<NaiveDate> = Vec::with_capacity(itens.len());
+    let mut consolidacao_global = ConsolidacaoGlobal::new();
 
     for (n, item) in itens.iter().enumerate() {
         let corpo = ler_corpo(&item.agg)?;
-
-        escrever_cabecalho(
-            write,
-            n + 1,
-            &corpo.arquivo,
-            item.cab.mes,
-            item.cab.ano,
-            &corpo.mensagens,
-        )?;
 
         let cst_arquivo: AcumuladoCST = corpo.cst.into_iter().collect();
         let nat_arquivo: AcumuladoNatureza = corpo.nat.into();
@@ -353,19 +344,26 @@ fn consolidar_itens(
         // Consolidação individual por arquivo (sempre impressa, como no modo padrão).
         let consolidacao =
             finalizar_consolidacao(config, cst_arquivo.clone(), nat_arquivo.clone())?;
-        escrever_tabelas(write, &consolidacao)?;
+        escrever_relatorio_arquivo(
+            write,
+            n + 1,
+            &corpo.arquivo,
+            item.cab.mes,
+            item.cab.ano,
+            &corpo.mensagens,
+            &consolidacao,
+        )?;
 
-        mesclar_cst(&mut cst, cst_arquivo);
-        nat.mesclar(nat_arquivo);
-
-        if let Some(data) = NaiveDate::from_ymd_opt(item.cab.ano, item.cab.mes, 1) {
-            periodos.push(data);
-        }
+        consolidacao_global.incluir(
+            cst_arquivo,
+            nat_arquivo,
+            NaiveDate::from_ymd_opt(item.cab.ano, item.cab.mes, 1),
+        );
     }
 
-    imprimir_resumo_periodo(&periodos, write)?;
+    imprimir_resumo_periodo(consolidacao_global.periodos(), write)?;
 
-    let consolidacao = finalizar_consolidacao(config, cst, nat)?;
+    let consolidacao = consolidacao_global.finalizar(config)?;
 
     // Tabelas globais somente com mais de um arquivo (como no modo padrão).
     if itens.len() > 1 {

@@ -8,6 +8,8 @@ use std::{
     sync::Arc,
 };
 
+use crate::orchestrator::{ConsolidacaoGlobal, escrever_relatorio_arquivo};
+
 use crate::{
     AppConfig, BUFFER_CAPACITY, DELIMITER_CHAR, DocsFiscais, EFDError, EFDResult, ExcelExtension,
     Informacoes, ResultExt, TipoDeOperacao, analyze_one_file,
@@ -15,9 +17,7 @@ use crate::{
         analise_dos_creditos::{
             AcumuladoNatureza, AnaliseDosCreditos, acumular_natureza, finalizar_natureza,
         },
-        consolidacao_cst::{
-            AcumuladoCST, ConsolidacaoCST, acumular_cst, finalizar_cst, mesclar_cst,
-        },
+        consolidacao_cst::{AcumuladoCST, ConsolidacaoCST, acumular_cst, finalizar_cst},
     },
     sysmem::{
         PlanejamentoParalelo, criar_pool_rayon, planejar_paralelismo,
@@ -332,50 +332,45 @@ fn analyze_all_files(
     // Arquivo único: finaliza uma só vez, sem clonar acumuladores.
     if analisados.len() == 1 {
         let item = analisados.pop().expect("len == 1");
-        escrever_cabecalho(
+        let consolidacao = pool.install(|| finalizar_consolidacao(config, item.cst, item.nat))?;
+        escrever_relatorio_arquivo(
             write,
             1,
             &item.arquivo_efd,
             item.info.periodo_de_apuracao.month(),
             item.info.periodo_de_apuracao.year(),
             &item.info.messages,
+            &consolidacao,
         )?;
-        let consolidacao = pool.install(|| finalizar_consolidacao(config, item.cst, item.nat))?;
-        escrever_tabelas(write, &consolidacao)?;
         let all_data = item.info.all_docs;
         return Ok((all_data, consolidacao.cst, consolidacao.nat));
     }
 
-    let mut cst_global = AcumuladoCST::new();
-    let mut nat_global = AcumuladoNatureza::default();
-    let mut pa_total = Vec::with_capacity(analisados.len());
+    let mut consolidacao_global = ConsolidacaoGlobal::new();
     let mut all_data: Vec<DocsFiscais> = Vec::new();
 
     for (index, mut item) in analisados.into_iter().enumerate() {
-        escrever_cabecalho(
+        // Consolidação individual por arquivo (clones pequenos).
+        let consolidacao =
+            pool.install(|| finalizar_consolidacao(config, item.cst.clone(), item.nat.clone()))?;
+        escrever_relatorio_arquivo(
             write,
             index + 1,
             &item.arquivo_efd,
             item.info.periodo_de_apuracao.month(),
             item.info.periodo_de_apuracao.year(),
             &item.info.messages,
+            &consolidacao,
         )?;
 
-        // Consolidação individual por arquivo (clones pequenos dos acumuladores).
-        let consolidacao =
-            pool.install(|| finalizar_consolidacao(config, item.cst.clone(), item.nat.clone()))?;
-        escrever_tabelas(write, &consolidacao)?;
-
         // Fusão na ordem global: no rateio, o último valor atribuído vence.
-        mesclar_cst(&mut cst_global, item.cst);
-        nat_global.mesclar(item.nat);
-        pa_total.push(item.info.periodo_de_apuracao);
+        consolidacao_global.incluir(item.cst, item.nat, Some(item.info.periodo_de_apuracao));
         all_data.append(&mut item.info.all_docs);
     }
 
-    imprimir_resumo_periodo(&pa_total, write)?;
+    imprimir_resumo_periodo(consolidacao_global.periodos(), write)?;
 
-    let consolidacao = pool.install(|| finalizar_consolidacao(config, cst_global, nat_global))?;
+    let consolidacao = pool.install(|| consolidacao_global.finalizar(config))?;
     escrever_tabelas(write, &consolidacao)?;
 
     Ok((all_data, consolidacao.cst, consolidacao.nat))

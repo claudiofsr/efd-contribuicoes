@@ -1,5 +1,4 @@
 use super::*;
-use crate::ExcelMemoryMode;
 use crate::sysmem::{GIB, KIB, MIB, formatar_bytes, sob_pressao_ram};
 use crate::{
     CodigoSituacaoTributaria, TipoDeOperacao,
@@ -8,6 +7,7 @@ use crate::{
         consolidacao_cst::{consolidar_operacoes_por_cst, finalizar_cst},
     },
 };
+use crate::{ExcelMemoryMode, mesclar_cst};
 use indicatif::ProgressDrawTarget;
 use rust_decimal_macros::dec;
 use std::{collections::BTreeMap, io::Read};
