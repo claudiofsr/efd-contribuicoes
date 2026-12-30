@@ -26,8 +26,8 @@ in-memory\:"Monta as abas em paralelo na memória\: mais rápido, usa mais RAM")
 '--tmp-dir=[Diretório dos arquivos temporários do Excel]:DIR:_files' \
 '-y+[Separa as chaves por tipo, com até N linhas por arquivo (requer \`-k\`)]::N:_default' \
 '--keys-lines=[Separa as chaves por tipo, com até N linhas por arquivo (requer \`-k\`)]::N:_default' \
-'-j+[Limita o número de workers paralelos (padrão\: número de CPUs)]:N:_default' \
-'--jobs=[Limita o número de workers paralelos (padrão\: número de CPUs)]:N:_default' \
+'-j+[Limita os arquivos analisados em paralelo (padrão\: número de CPUs)]:N:_default' \
+'--jobs=[Limita os arquivos analisados em paralelo (padrão\: número de CPUs)]:N:_default' \
 '-g+[Imprime o script de autocompletar do shell indicado]:SHELL:(bash elvish fish powershell zsh)' \
 '--generate=[Imprime o script de autocompletar do shell indicado]:SHELL:(bash elvish fish powershell zsh)' \
 '-f[Lista os arquivos SPED EFD encontrados]' \

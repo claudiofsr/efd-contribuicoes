@@ -1,5 +1,12 @@
-use super::*;
+use super::{estimativa::*, portao::*, *};
+use crate::{AppConfig, EFDError, EFDResult};
 use std::io::Write;
+use std::{
+    path::PathBuf,
+    sync::atomic::{AtomicUsize, Ordering},
+    thread,
+    time::Duration,
+};
 
 fn plano(arquivos_simultaneos: usize, orcamento_ram: u64) -> PlanejamentoParalelo {
     PlanejamentoParalelo {
@@ -9,6 +16,10 @@ fn plano(arquivos_simultaneos: usize, orcamento_ram: u64) -> PlanejamentoParalel
         ram_por_byte: RAM_POR_BYTE_EFD,
         retido_maximo: 0,
     }
+}
+
+fn cpus() -> usize {
+    thread::available_parallelism().map_or(1, |n| n.get())
 }
 
 fn arquivo_ficticio(tamanho: usize) -> tempfile::NamedTempFile {
@@ -70,7 +81,7 @@ fn planejamento_teto_e_cpu_jobs_nao_tamanho_de_arquivo() {
 
     let plan = planejar_paralelismo(&config, &files);
     assert_eq!(plan.arquivos_simultaneos, 3); // min(3, 8)
-    assert_eq!(plan.threads_pool, 8);
+    assert_eq!(plan.threads_pool, cpus());
 }
 
 #[test]
@@ -94,7 +105,7 @@ fn planejamento_heterogeneo_nao_depende_de_tamanho() {
 
     let plan = planejar_paralelismo(&config, &files);
     assert_eq!(plan.arquivos_simultaneos, 4); // min(4, 8)
-    assert_eq!(plan.threads_pool, 8);
+    assert_eq!(plan.threads_pool, cpus());
 }
 
 #[test]
@@ -111,7 +122,7 @@ fn planejamento_com_jobs_um_preserva_uma_vaga() {
 
     let plan = planejar_paralelismo(&config, &files);
     assert_eq!(plan.arquivos_simultaneos, 1);
-    assert_eq!(plan.threads_pool, 1);
+    assert_eq!(plan.threads_pool, cpus());
 }
 
 #[test]
@@ -119,14 +130,14 @@ fn pool_global_preserva_paralelismo_interno_com_um_arquivo() {
     let arquivo = tempfile::NamedTempFile::new().unwrap();
     let files = vec![arquivo.path().to_path_buf()];
     let config = AppConfig {
-        max_ram_bytes: crate::sysmem::GIB,
+        max_ram_bytes: GIB,
         jobs: Some(4),
         ..Default::default()
     };
 
     let plan = planejar_paralelismo(&config, &files);
     assert_eq!(plan.arquivos_simultaneos, 1);
-    assert_eq!(plan.threads_pool, 4);
+    assert_eq!(plan.threads_pool, cpus());
 }
 
 #[test]
@@ -195,7 +206,7 @@ fn com_tempo_limite(f: impl FnOnce() + Send + 'static) {
 #[test]
 fn admissao_com_zero_arquivos_em_voo_garante_progresso() {
     com_tempo_limite(|| {
-        let portao = PortaoRam::new(u64::MAX);
+        let portao = PortaoRam::new(u64::MAX, usize::MAX);
         // Mesmo sob qualquer pressão externa, em_voo==0 admite.
         assert!(portao.tentar_admitir(1).is_some());
     });
@@ -209,7 +220,7 @@ fn admissao_com_zero_arquivos_em_voo_garante_progresso() {
 fn bug1_regressao_admissao_serializa_sem_estouro_simultaneo() {
     com_tempo_limite(|| {
         const WORKERS: usize = 4;
-        let portao = PortaoRam::new(u64::MAX);
+        let portao = PortaoRam::new(u64::MAX, usize::MAX);
         let barreira = std::sync::Barrier::new(WORKERS);
         let ativos = AtomicUsize::new(0);
         let max_ativos = AtomicUsize::new(0);
@@ -248,7 +259,7 @@ fn bug1_regressao_admissao_serializa_sem_estouro_simultaneo() {
 #[test]
 fn bug1_regressao_abortar_desbloqueia_espera_sem_admitir() {
     com_tempo_limite(|| {
-        let portao = PortaoRam::new(u64::MAX);
+        let portao = PortaoRam::new(u64::MAX, usize::MAX);
         let _guarda_em_voo = portao
             .tentar_admitir(1)
             .expect("primeiro arquivo deve ser admitido");
@@ -313,7 +324,7 @@ fn reservas_de_ram_limitam_os_arquivos_em_voo() -> EFDResult<()> {
 #[test]
 fn arquivo_maior_que_o_orcamento_e_admitido_sozinho() {
     com_tempo_limite(|| {
-        let portao = PortaoRam::new(10);
+        let portao = PortaoRam::new(10, usize::MAX);
         assert!(portao.tentar_admitir(1000).is_some());
     });
 }
@@ -355,7 +366,7 @@ fn calibracao_usa_o_consumo_medido_com_margem() {
 #[test]
 fn ram_retida_conta_no_orcamento() {
     com_tempo_limite(|| {
-        let portao = std::sync::Arc::new(PortaoRam::new(100));
+        let portao = std::sync::Arc::new(PortaoRam::new(100, usize::MAX));
         portao.reter(80);
         let primeiro = portao.tentar_admitir(10).expect("sozinho sempre admite");
 
@@ -397,4 +408,126 @@ fn so_o_modo_padrao_conta_ram_retida() {
     assert_eq!(retido(false, false), RETIDO_MAXIMO_POR_BYTE);
     assert_eq!(retido(true, false), 0);
     assert_eq!(retido(false, true), 0);
+}
+
+#[test]
+fn planejamento_usa_limite_de_90_por_cento_da_ram() {
+    assert_eq!(FRACAO_MAX_RAM_DISPONIVEL, 0.90);
+
+    let mut arquivo = tempfile::NamedTempFile::new().unwrap();
+    arquivo.write_all(&[b'x'; 100]).unwrap();
+    arquivo.flush().unwrap();
+    let files = vec![arquivo.path().to_path_buf()];
+    let config = AppConfig {
+        max_ram_bytes: 100,
+        jobs: Some(4),
+        ..Default::default()
+    };
+    let plan = planejar_paralelismo(&config, &files);
+    assert_eq!(plan.arquivos_simultaneos, 1);
+    assert_eq!(plan.threads_pool, cpus());
+}
+
+#[test]
+fn formatar_bytes_escolhe_unidade_adequada() {
+    assert_eq!(formatar_bytes(512), "512 B");
+    assert_eq!(formatar_bytes(2 * KIB), "2.0 KiB");
+    assert_eq!(formatar_bytes(5 * MIB / 2), "2.50 MiB");
+    assert_eq!(formatar_bytes(3 * GIB / 2), "1.50 GiB");
+}
+
+#[test]
+fn jobs_limita_os_arquivos_e_nao_as_threads() {
+    let tmps: Vec<_> = (0..5).map(|_| arquivo_ficticio(10)).collect();
+    let files: Vec<PathBuf> = tmps.iter().map(|t| t.path().to_path_buf()).collect();
+
+    for (jobs, arquivos) in [
+        (Some(1), 1),
+        (Some(3), 3),
+        (Some(99), 5),
+        (None, cpus().min(5)),
+    ] {
+        let config = AppConfig {
+            jobs,
+            ..Default::default()
+        };
+        let plan = planejar_paralelismo(&config, &files);
+        assert_eq!(plan.arquivos_simultaneos, arquivos, "--jobs {jobs:?}");
+        assert_eq!(plan.threads_pool, cpus(), "--jobs {jobs:?}");
+    }
+}
+
+#[test]
+fn preparar_e_consumir_mantem_a_ordem_e_limita_os_itens_em_andamento() -> EFDResult<()> {
+    let reservas = [10; 8];
+
+    // (--jobs, orçamento, máximo esperado em RAM)
+    for (simultaneos, orcamento, teto) in [(1, u64::MAX, 1), (3, u64::MAX, 3), (8, 25, 2)] {
+        let em_voo = AtomicUsize::new(0);
+        let maximo = AtomicUsize::new(0);
+        let mut saida = Vec::new();
+
+        preparar_e_consumir(
+            &reservas,
+            simultaneos,
+            orcamento,
+            |n| {
+                maximo.fetch_max(em_voo.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                // Os primeiros demoram mais: terminam fora de ordem.
+                thread::sleep(Duration::from_millis(2 * (8 - n as u64)));
+                Ok(n)
+            },
+            |n| {
+                saida.push(n);
+                em_voo.fetch_sub(1, Ordering::SeqCst);
+                Ok(())
+            },
+        )?;
+
+        assert_eq!(saida, (0..8).collect::<Vec<_>>());
+        assert!(
+            maximo.load(Ordering::SeqCst) <= teto,
+            "--jobs {simultaneos}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn preparar_e_consumir_para_no_primeiro_erro() {
+    let falhar_em = |alvo: usize, item: usize| {
+        if item == alvo {
+            Err(EFDError::Other("falha".into()))
+        } else {
+            Ok(item)
+        }
+    };
+
+    com_tempo_limite(move || {
+        for simultaneos in [1, 2, 4] {
+            for (erro_ao_preparar, erro_ao_consumir) in [(1, 9), (9, 1)] {
+                let mut consumidos = Vec::new();
+                let resultado = preparar_e_consumir(
+                    &[1; 6],
+                    simultaneos,
+                    u64::MAX,
+                    |n| falhar_em(erro_ao_preparar, n),
+                    |n| falhar_em(erro_ao_consumir, n).map(|n| consumidos.push(n)),
+                );
+                assert!(resultado.is_err());
+                assert_eq!(consumidos, [0]);
+            }
+        }
+    });
+}
+
+#[test]
+fn aguardar_thread_transforma_panico_em_erro() {
+    thread::scope(|escopo| {
+        let tarefa = escopo.spawn(|| -> EFDResult<()> { panic!("falha simulada") });
+        assert!(matches!(
+            aguardar_thread(tarefa, "teste"),
+            Err(EFDError::ThreadFalhou { contexto: "teste" })
+        ));
+    });
 }

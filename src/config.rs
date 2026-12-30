@@ -70,7 +70,7 @@ pub struct AppConfig {
     /// Orçamento de RAM disponível detectada, em bytes.
     pub max_ram_bytes: u64,
 
-    /// Limite de workers paralelos nos modos global, streaming e --keys (`--jobs`).
+    /// Limite de arquivos analisados em paralelo (`--jobs`); não limita as threads.
     pub jobs: Option<usize>,
 }
 
@@ -94,7 +94,7 @@ impl Default for AppConfig {
             print_csv: false,
             stream: false,
             xlsx_mensal: false,
-            max_ram_bytes: crate::sysmem::orcamento_de_ram(),
+            max_ram_bytes: crate::recursos::orcamento_de_ram(),
             jobs: None,
         }
     }
@@ -140,7 +140,7 @@ impl AppConfig {
             print_csv: args.print_csv,
             stream: args.stream,
             xlsx_mensal: args.xlsx_mensal,
-            max_ram_bytes: crate::sysmem::orcamento_de_ram(),
+            max_ram_bytes: crate::recursos::orcamento_de_ram(),
             jobs: args.jobs.map(|n| n.max(1)),
             base_name: BASE_NAME.to_string(),
             output_dir: PathBuf::from(OUTPUT_DIRECTORY),

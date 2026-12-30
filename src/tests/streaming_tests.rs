@@ -1,5 +1,11 @@
-use super::*;
-use crate::sysmem::{GIB, KIB, MIB, formatar_bytes, sob_pressao_ram};
+use super::{checkpoint::*, reducao::barras_da_releitura};
+use crate::{
+    AppConfig, EFDResult, analyze_one_file,
+    structures::{
+        analise_dos_creditos::{Chaves, Rateio, acumular_natureza},
+        consolidacao_cst::{Keys, Values, acumular_cst},
+    },
+};
 use crate::{
     CodigoSituacaoTributaria, TipoDeOperacao,
     structures::{
@@ -8,9 +14,15 @@ use crate::{
     },
 };
 use crate::{ExcelMemoryMode, mesclar_cst};
+use indicatif::MultiProgress;
 use indicatif::ProgressDrawTarget;
 use rust_decimal_macros::dec;
 use std::{collections::BTreeMap, io::Read};
+use std::{
+    collections::HashMap,
+    fs::{self, File},
+    path::{Path, PathBuf},
+};
 
 const TIPOS: [TipoDeOperacao; 7] = [
     TipoDeOperacao::Entrada,
@@ -182,39 +194,6 @@ fn nome_base_e_estavel_e_distingue_caminhos() {
 }
 
 #[test]
-fn planejamento_usa_limite_de_90_por_cento_da_ram() {
-    assert_eq!(crate::sysmem::FRACAO_MAX_RAM_DISPONIVEL, 0.90);
-
-    let mut arquivo = tempfile::NamedTempFile::new().unwrap();
-    arquivo.write_all(&[b'x'; 100]).unwrap();
-    arquivo.flush().unwrap();
-    let files = vec![arquivo.path().to_path_buf()];
-    let config = AppConfig {
-        max_ram_bytes: 100,
-        jobs: Some(4),
-        ..Default::default()
-    };
-    let plan = planejar_paralelismo(&config, &files);
-    assert_eq!(plan.arquivos_simultaneos, 1);
-    assert_eq!(plan.threads_pool, 4);
-}
-
-#[test]
-fn pool_global_preserva_paralelismo_interno_com_um_arquivo() {
-    let arquivo = tempfile::NamedTempFile::new().unwrap();
-    let files = vec![arquivo.path().to_path_buf()];
-    let config = AppConfig {
-        max_ram_bytes: crate::sysmem::GIB,
-        jobs: Some(4),
-        ..Default::default()
-    };
-
-    let plan = planejar_paralelismo(&config, &files);
-    assert_eq!(plan.arquivos_simultaneos, 1);
-    assert_eq!(plan.threads_pool, 4);
-}
-
-#[test]
 fn cabecalho_shard_preserva_raiz_cnpj_alfanumerica() {
     let cabecalho = CabecalhoShard {
         cnpj_base: "12ABC345".into(),
@@ -226,14 +205,6 @@ fn cabecalho_shard_preserva_raiz_cnpj_alfanumerica() {
     let json = serde_json::to_string(&cabecalho).unwrap();
     let restaurado: CabecalhoShard = serde_json::from_str(&json).unwrap();
     assert_eq!(restaurado.cnpj_base, "12ABC345");
-}
-
-#[test]
-fn formatar_bytes_escolhe_unidade_adequada() {
-    assert_eq!(formatar_bytes(512), "512 B");
-    assert_eq!(formatar_bytes(2 * KIB), "2.0 KiB");
-    assert_eq!(formatar_bytes(5 * MIB / 2), "2.50 MiB");
-    assert_eq!(formatar_bytes(3 * GIB / 2), "1.50 GiB");
 }
 
 #[test]
@@ -488,83 +459,6 @@ fn releitura_so_desenha_barras_sem_o_excel() {
 
         assert_eq!(terminal.contents().is_empty(), excel_ativo);
     }
-}
-
-#[test]
-fn preparar_e_consumir_mantem_a_ordem_e_limita_os_itens_em_voo() -> EFDResult<()> {
-    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-    let itens: Vec<usize> = (0..8).collect();
-
-    for (antecipar, teto) in [(false, 1), (true, 2)] {
-        let em_voo = AtomicUsize::new(0);
-        let maximo = AtomicUsize::new(0);
-        let mut saida = Vec::new();
-
-        preparar_e_consumir(
-            &itens,
-            antecipar,
-            |_, item| {
-                maximo.fetch_max(em_voo.fetch_add(1, SeqCst) + 1, SeqCst);
-                Ok(*item)
-            },
-            |item| {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-                saida.push(item);
-                em_voo.fetch_sub(1, SeqCst);
-                Ok(())
-            },
-        )?;
-
-        assert_eq!(saida, itens);
-        assert!(maximo.load(SeqCst) <= teto, "antecipar: {antecipar}");
-    }
-    Ok(())
-}
-
-#[test]
-fn preparar_e_consumir_para_no_primeiro_erro() {
-    let itens = [0, 1, 2, 3];
-    let falhar_em = |alvo: usize, item: usize| {
-        if item == alvo {
-            Err(EFDError::Other("falha".into()))
-        } else {
-            Ok(item)
-        }
-    };
-
-    for antecipar in [false, true] {
-        for (erro_ao_preparar, erro_ao_consumir) in [(1, 9), (9, 1)] {
-            let mut consumidos = Vec::new();
-            let resultado = preparar_e_consumir(
-                &itens,
-                antecipar,
-                |_, item| falhar_em(erro_ao_preparar, *item),
-                |item| falhar_em(erro_ao_consumir, item).map(|item| consumidos.push(item)),
-            );
-            assert!(resultado.is_err());
-            assert_eq!(consumidos, [0]);
-        }
-    }
-}
-
-#[test]
-fn leitura_antecipada_respeita_o_orcamento_de_ram() {
-    let estimativas = [100, 300, 200];
-    let mut planejamento = PlanejamentoParalelo {
-        threads_pool: 2,
-        arquivos_simultaneos: 2,
-        orcamento_ram: u64::MAX,
-        ram_por_byte: 1,
-        retido_maximo: 0,
-    };
-    assert!(cabem_dois_arquivos(&estimativas, planejamento) || sob_pressao_ram());
-
-    planejamento.orcamento_ram = 499;
-    assert!(!cabem_dois_arquivos(&estimativas, planejamento));
-
-    planejamento.orcamento_ram = u64::MAX;
-    planejamento.arquivos_simultaneos = 1;
-    assert!(!cabem_dois_arquivos(&estimativas, planejamento));
 }
 
 /// Com arquivos distintos e a leitura antecipada, as saídas seguem iguais às do

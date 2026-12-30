@@ -1,4 +1,3 @@
-mod analyze_all;
 mod analyze_one;
 mod args;
 mod blocos;
@@ -9,13 +8,13 @@ mod extractor;
 mod fiscal;
 mod keys;
 mod macros;
-mod orchestrator;
 mod parser;
+mod pipeline;
+mod recursos;
 mod regex;
+mod relatorio;
 mod sped_file;
-mod spill;
 mod structures;
-mod sysmem;
 mod tabelas;
 mod traits;
 mod utils;
@@ -24,9 +23,9 @@ use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
 pub use self::{
-    analyze_all::*, analyze_one::*, args::*, blocos::*, config::*, error::*, excel::*,
-    extractor::*, fiscal::*, keys::*, parser::*, regex::*, sped_file::*, structures::*, tabelas::*,
-    traits::*, utils::*,
+    analyze_one::*, args::*, blocos::*, config::*, error::*, excel::*, extractor::*, fiscal::*,
+    keys::*, parser::*, pipeline::*, regex::*, relatorio::write_csv, sped_file::*, structures::*,
+    tabelas::*, traits::*, utils::*,
 };
 
 pub const SMALL_VALUE: Decimal = dec!(0.009); // usado em fn despise_small_values; menor que um centavo

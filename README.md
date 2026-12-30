@@ -59,7 +59,7 @@ São localizados, inclusive em subdiretórios, os arquivos no padrão `PISCOFINS
 | `-o`, `--operacoes-de-creditos` | Entre entradas e saídas, retém nos detalhes e nas chaves somente as que geram crédito (com natureza da base de cálculo) |
 | `-t`, `--excluir-cst-49`        | No rateio da receita bruta, considera CST 1 a 9 em vez de 1 a 49                                                        |
 | `-m`, `--memory-mode MODO`      | Modo de memória do Excel: `low-memory` (padrão), `constant-memory` ou `in-memory`                                       |
-| `-j`, `--jobs N`                | Limita o número de workers paralelos                                                                                    |
+| `-j`, `--jobs N`                | Limita os arquivos analisados em paralelo (não limita as threads)                                                       |
 | `-s`, `--stream`                | Ativa o modo streaming                                                                                                  |
 | `--xlsx-mensal`                 | Gera um Excel completo por arquivo (requer `-s`)                                                                        |
 | `-k`, `--keys`                  | Extrai somente as chaves de acesso (requer `-r`)                                                                        |
@@ -99,7 +99,7 @@ efd-contribuicoes -s -r 1 100 --xlsx-mensal -n     # somente os Excel por arquiv
 - Um arquivo maior que o orçamento é analisado sozinho, com aviso; o consumo de um único arquivo não é limitado.
 - Para o menor consumo na escrita do Excel, use `-m constant-memory`. No streaming, `in-memory` equivale a `low-memory`.
 - Temporários do Excel: com `-s` ficam em `novo/`; sem `-s`, no diretório do sistema (`TMPDIR` ou `/tmp`). `--tmp-dir DIR` vale nos dois modos.
-- Na gravação das saídas, o `-s` lê o próximo arquivo enquanto grava o atual e grava CSV e Excel em paralelo. A leitura antecipada só ocorre se os dois maiores arquivos couberem juntos no orçamento de RAM (e com `--jobs` maior que 1).
+- Na gravação das saídas, o `-s` relê vários arquivos em paralelo, enquanto couberem no orçamento de RAM e no limite de `--jobs`, e grava CSV e Excel em paralelo, na ordem global.
 - A coluna `Linhas` é contínua a partir de 2, contada após os filtros; cada Excel de `--xlsx-mensal` reinicia em 2.
 
 > **Atenção:** cada execução em streaming começa removendo os arquivos `.agg`, `.xlsx` e `.tmp` de `novo/spill/`. Não há retomada de uma execução anterior. Copie o que quiser preservar antes de executar novamente.
@@ -119,7 +119,7 @@ Neste modo não são gerados Excel nem CSV, e `-k` não pode ser combinado com `
 
 ## Memória e paralelismo
 
-O teto de arquivos simultâneos é `min(n_arquivos, --jobs|CPUs)`. A admissão em tempo de execução respeita um único limite: **90% da RAM** (`FRACAO_MAX_RAM_DISPONIVEL`).
+O teto de arquivos simultâneos é `min(n_arquivos, --jobs)` (padrão: número de CPUs); as threads usam sempre todas as CPUs. A admissão em tempo de execução respeita um único limite: **90% da RAM** (`FRACAO_MAX_RAM_DISPONIVEL`).
 
 Enquanto a RAM disponível estiver abaixo de 10% do total (reserva implícita), novos arquivos aguardam a conclusão dos que já estão em voo. Com zero arquivos em processamento, a admissão é imediata (progresso garantido). Não há fator multiplicativo por tamanho de arquivo.
 
@@ -214,10 +214,20 @@ efd-contribuicoes/
     ├── parser.rs                # Despacho e parsing das linhas SPED por registro
     ├── extractor.rs             # Correlação PIS/COFINS e construção de `DocsFiscais`
     ├── analyze_one.rs           # Leitura paralela em blocos de 1 MiB e análise de 1 EFD
-    ├── analyze_all.rs           # Orquestração padrão (lote) e escrita XLSX/CSV
-    ├── spill.rs                 # Modo `--stream` com checkpoints em disco (`novo/spill/`)
+    ├── pipeline/                # Execução: escolhe o modo e analisa cada arquivo
+    │   ├── padrao.rs            # Modo padrão (todos os documentos em RAM)
+    │   └── streaming/           # Modo `--stream`: `checkpoint`, `mapa` e `reducao`
+    ├── relatorio/               # Regras comuns aos dois modos
+    │   ├── consolidacao.rs      # Consolidação por arquivo e global, texto do relatório
+    │   ├── documentos.rs        # Filtros, ordem global e coluna `Linhas`
+    │   └── saida_csv.rs         # Escrita do CSV
     ├── keys.rs                  # Modo `-k`/`--keys` e particionamento por `ModeloDoc`
-    ├── sysmem.rs                # Detecção de RAM (cgroup), admissão dinâmica (90%) e pool Rayon
+    ├── recursos/                # RAM e paralelismo
+    │   ├── ram.rs               # RAM do sistema (cgroup) e do processo, teto de 90%
+    │   ├── estimativa.rs        # Pico de RAM por arquivo e calibração
+    │   ├── planejamento.rs      # Arquivos simultâneos e pool Rayon
+    │   ├── portao.rs            # Admissão por RAM e `--jobs`
+    │   └── agendador.rs         # Execução paralela e consumo em ordem
     ├── tabelas.rs               # Regras SPED: CST, Natureza BC, CFOP->NatBC, Créd. Presumido
     ├── traits.rs                # Traits de parsing, `DecimalExt` e agregações
     ├── utils.rs                 # Helpers genéricos de formatação, Rayon e testes

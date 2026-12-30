@@ -1,5 +1,5 @@
 use super::coletar_chaves;
-use crate::{AppConfig, sysmem::PlanejamentoParalelo};
+use crate::{AppConfig, recursos::PlanejamentoParalelo};
 
 #[test]
 fn coletar_chaves_sem_arquivos_retorna_conjunto_vazio() {

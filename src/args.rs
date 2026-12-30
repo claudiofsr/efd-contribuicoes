@@ -81,7 +81,7 @@ Fluxo recomendado:
    # Separa por tipo definindo o limite de 5000 linhas por arquivo:
    efd-contribuicoes -kor 1 3 -y 5000
 
-   # Extrai chaves respeitando o orçamento de RAM e `--jobs`:
+   # Extrai chaves com no máximo 4 arquivos em paralelo:
    efd-contribuicoes -ksr 1 12 -j 4
 
 5) Modo streaming para grandes volumes (`-s`, `--xlsx-mensal`):
@@ -94,14 +94,14 @@ Fluxo recomendado:
    # Gera um Excel completo por arquivo EFD em `novo/spill/`, sem Excel consolidado:
    efd-contribuicoes -sr 1 100 --xlsx-mensal -n
 
-6) Estratégia de memória do Excel, paralelismo e depuração (`-m`, `-j`, `-d`):
+6) Estratégia de memória do Excel, arquivos em paralelo e depuração (`-m`, `-j`, `-d`):
    # Grava linhas progressivamente em disco (menor uso de RAM no Excel):
    efd-contribuicoes -r 1 12 -m constant-memory
 
    # Padrão equilibrado (`low-memory`) ou máximo desempenho em paralelo (`in-memory`):
    efd-contribuicoes -r 1 12 -m in-memory
 
-   # Limita workers paralelos, com log de depuração:
+   # Analisa no máximo 4 arquivos em paralelo, com log de depuração:
    efd-contribuicoes -dr 1 12 -j 4
 
 7) Autocompletar de shell (`-g`, `./scripts/update_completions.sh`):
@@ -242,7 +242,10 @@ pub struct Arguments {
     #[arg(long, requires = "stream", help_heading = STREAMING)]
     pub xlsx_mensal: bool,
 
-    /// Limita o número de workers paralelos (padrão: número de CPUs).
+    /// Limita os arquivos analisados em paralelo (padrão: número de CPUs).
+    ///
+    /// Não limita as threads: a análise usa sempre todas as CPUs. Menos arquivos
+    /// em paralelo reduzem o uso de RAM.
     ///
     /// A admissão de arquivos reserva a RAM estimada de cada um, até 90% da disponível.
     #[arg(short, long, value_name = "N", help_heading = DESEMPENHO)]

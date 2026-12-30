@@ -4,7 +4,7 @@ low-memory\t'Estruturas compactas com textos compartilhados: pouca RAM'
 in-memory\t'Monta as abas em paralelo na memória: mais rápido, usa mais RAM'"
 complete -c efd-contribuicoes -l tmp-dir -d 'Diretório dos arquivos temporários do Excel' -r -F
 complete -c efd-contribuicoes -s y -l keys-lines -d 'Separa as chaves por tipo, com até N linhas por arquivo (requer `-k`)' -r
-complete -c efd-contribuicoes -s j -l jobs -d 'Limita o número de workers paralelos (padrão: número de CPUs)' -r
+complete -c efd-contribuicoes -s j -l jobs -d 'Limita os arquivos analisados em paralelo (padrão: número de CPUs)' -r
 complete -c efd-contribuicoes -s g -l generate -d 'Imprime o script de autocompletar do shell indicado' -r -f -a "bash\t''
 elvish\t''
 fish\t''

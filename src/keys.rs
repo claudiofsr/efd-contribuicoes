@@ -17,13 +17,12 @@ use std::{
 use indicatif::MultiProgress;
 
 use crate::{
-    AppConfig, Chave, DocsFiscais, EFDError, EFDResult, ModeloDoc, ResultExt,
-    analyze_all::should_keep_record,
-    analyze_one_file,
-    sysmem::{
+    AppConfig, Chave, DocsFiscais, EFDError, EFDResult, ModeloDoc, ResultExt, analyze_one_file,
+    recursos::{
         PlanejamentoParalelo, criar_pool_rayon, planejar_paralelismo,
         processar_arquivos_em_paralelo,
     },
+    relatorio::should_keep_record,
 };
 
 /// Nome do arquivo único quando `--keys` é usado sem `--keys-lines` (`-y`).
