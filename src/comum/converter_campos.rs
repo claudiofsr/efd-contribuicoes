@@ -1,3 +1,5 @@
+//! Conversão dos campos da EFD e traits usados por várias etapas.
+
 use std::{
     any::Any,
     collections::{HashMap, HashSet},
@@ -14,9 +16,8 @@ use compact_str::CompactString;
 use rust_decimal::Decimal;
 
 use crate::{
-    AnaliseDosCreditos, Chaves, CodigoDoCredito, CodigoSituacaoTributaria, ConsolidacaoCST,
-    EFDError, EFDResult, GrupoDeContas, IndicadorDeOrigem, Keys, MesesDoAno, ModeloDoc,
-    NaturezaBaseCalculo, SMALL_VALUE, TipoDoItem,
+    CodigoDoCredito, CodigoSituacaoTributaria, EFDError, EFDResult, GrupoDeContas,
+    IndicadorDeOrigem, MesesDoAno, ModeloDoc, NaturezaBaseCalculo, SMALL_VALUE, TipoDoItem,
 };
 
 // --- Start: Definir traits para Ano, Mes, CST e CNPJBase ---
@@ -47,64 +48,6 @@ pub trait CNPJBase {
     fn get_cnpj_base(&self) -> CompactString;
 }
 // --- Final: Definir traits para Ano, Mes, CST e CNPJBase ---
-
-// --- Start: Impl traits to Chaves ---
-impl Ano for Chaves {
-    fn get_ano(&self) -> Option<i32> {
-        self.ano
-    }
-}
-
-impl Mes for Chaves {
-    fn get_mes(&self) -> Option<MesesDoAno> {
-        self.mes
-    }
-    fn set_mes(&mut self, m: Option<MesesDoAno>) {
-        self.mes = m;
-    }
-}
-
-impl Cst for Chaves {
-    fn get_cst(&self) -> Option<CodigoSituacaoTributaria> {
-        self.cst
-    }
-}
-
-impl CNPJBase for Chaves {
-    fn get_cnpj_base(&self) -> CompactString {
-        self.cnpj_base.clone()
-    }
-}
-// --- Final: Impl traits to Chaves ---
-
-// --- Start: Impl traits to keys ---
-impl Ano for Keys {
-    fn get_ano(&self) -> Option<i32> {
-        self.ano
-    }
-}
-
-impl Mes for Keys {
-    fn get_mes(&self) -> Option<MesesDoAno> {
-        self.mes
-    }
-    fn set_mes(&mut self, m: Option<MesesDoAno>) {
-        self.mes = m;
-    }
-}
-
-impl Cst for Keys {
-    fn get_cst(&self) -> Option<CodigoSituacaoTributaria> {
-        self.cst
-    }
-}
-
-impl CNPJBase for Keys {
-    fn get_cnpj_base(&self) -> CompactString {
-        self.cnpj_base.clone()
-    }
-}
-// --- Final: Impl traits to keys ---
 
 /// Retorna os CNPJs base que possuem mais de um período (Ano/Mês) distinto.
 pub fn cnpjs_com_periodo_multiplo<T, U>(resultado: &HashMap<T, U>) -> HashSet<CompactString>
@@ -143,37 +86,8 @@ where
 
 // --- AllValues --- //
 
-trait AllValues {
+pub(crate) trait AllValues {
     fn get_all_values(&mut self) -> Vec<&mut Decimal>;
-}
-
-impl AllValues for ConsolidacaoCST {
-    fn get_all_values(&mut self) -> Vec<&mut Decimal> {
-        [
-            &mut self.valor_item,
-            &mut self.valor_bc,
-            &mut self.valor_pis,
-            &mut self.valor_cofins,
-        ]
-        .into_iter()
-        .flatten()
-        .collect()
-    }
-}
-
-impl AllValues for AnaliseDosCreditos {
-    fn get_all_values(&mut self) -> Vec<&mut Decimal> {
-        [
-            &mut self.valor_bc,
-            &mut self.valor_rbnc_trib,
-            &mut self.valor_rbnc_ntrib,
-            &mut self.valor_rbnc_exp,
-            &mut self.valor_rb_cum,
-        ]
-        .into_iter()
-        .flatten()
-        .collect()
-    }
 }
 
 /// Despise small values

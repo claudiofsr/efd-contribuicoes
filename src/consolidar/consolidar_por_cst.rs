@@ -1,3 +1,5 @@
+//! Consolidação das operações por CST.
+
 use compact_str::CompactString;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize, Serializer};
@@ -18,8 +20,8 @@ use tabled::{
 };
 
 use crate::{
-    CSTOption, CodigoSituacaoTributaria, Despise, DocsFiscais, EFDResult, ExcelExtension,
-    MesesDoAno, RowStyle, cnpjs_com_periodo_multiplo, consolidar_registros, display_decimal,
+    AllValues, Ano, CNPJBase, CSTOption, CodigoSituacaoTributaria, Cst, Despise, DocsFiscais,
+    EFDResult, Mes, MesesDoAno, cnpjs_com_periodo_multiplo, consolidar_registros, display_decimal,
     display_mes, display_value, realizar_somas_trimestrais_por_cnpj, serialize_option_decimal,
     somar_opt,
 };
@@ -178,17 +180,6 @@ pub struct ConsolidacaoCST {
     )]
     #[tabled(rename = "Valor de COFINS", display = "display_decimal")]
     pub valor_cofins: Option<Decimal>,
-}
-
-impl ExcelExtension for ConsolidacaoCST {
-    fn row_style(&self) -> RowStyle {
-        match self.cst {
-            Some(CodigoSituacaoTributaria::TotalReceitasSaidas)
-            | Some(CodigoSituacaoTributaria::TotalAquisicoes) => RowStyle::Soma,
-
-            _ => RowStyle::Default,
-        }
-    }
 }
 
 // Converte a agregação intermediária (Keys, Values) para a estrutura final
@@ -356,6 +347,47 @@ where
             .with(Style::rounded())
             .to_string(),
     )
+}
+
+impl Ano for Keys {
+    fn get_ano(&self) -> Option<i32> {
+        self.ano
+    }
+}
+
+impl Mes for Keys {
+    fn get_mes(&self) -> Option<MesesDoAno> {
+        self.mes
+    }
+    fn set_mes(&mut self, m: Option<MesesDoAno>) {
+        self.mes = m;
+    }
+}
+
+impl Cst for Keys {
+    fn get_cst(&self) -> Option<CodigoSituacaoTributaria> {
+        self.cst
+    }
+}
+
+impl CNPJBase for Keys {
+    fn get_cnpj_base(&self) -> CompactString {
+        self.cnpj_base.clone()
+    }
+}
+
+impl AllValues for ConsolidacaoCST {
+    fn get_all_values(&mut self) -> Vec<&mut Decimal> {
+        [
+            &mut self.valor_item,
+            &mut self.valor_bc,
+            &mut self.valor_pis,
+            &mut self.valor_cofins,
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
 }
 
 #[cfg(test)]

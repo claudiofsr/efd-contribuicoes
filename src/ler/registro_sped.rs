@@ -1,3 +1,5 @@
+//! `SpedFile`, `SpedRecord` e os enums dos blocos.
+
 use crate::{EFDError, EFDResult, ResultExt, SpedRecordTrait, blocos::*};
 use rayon::prelude::*;
 

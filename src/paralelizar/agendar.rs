@@ -17,9 +17,9 @@ use super::{
         Calibracao, MARGEM_DE_CALIBRACAO, RAM_FIXA_POR_ARQUIVO, bytes_ponderados, estimar_ram,
         proporcional, tamanho_do_arquivo,
     },
-    medir_ram::ram_do_processo,
     planejar::PlanejamentoParalelo,
 };
+use crate::comum::medir_ram::ram_do_processo;
 use crate::{EFDError, EFDResult};
 
 /// Processa `files` em paralelo conforme o `planejamento`, agendando os maiores

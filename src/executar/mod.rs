@@ -1,18 +1,19 @@
 //! Execução do programa: prepara o ambiente e escolhe o modo (padrão ou `--stream`).
 
+mod analisar_arquivo;
 mod extrair_chaves;
 mod processar_em_fluxo;
 mod processar_em_memoria;
 
-pub use self::extrair_chaves::*;
+use self::analisar_arquivo::analisar_arquivo;
+pub use self::{
+    analisar_arquivo::{Informacoes, analyze_one_file},
+    extrair_chaves::*,
+};
 
 use std::{fs, io::Write, path::Path};
 
-use indicatif::MultiProgress;
-
-use crate::{
-    AppConfig, DocsFiscais, EFDError, EFDResult, Informacoes, ResultExt, analyze_one_file,
-};
+use crate::{AppConfig, DocsFiscais, EFDError, EFDResult, ResultExt};
 
 pub fn executar_programa(config: &AppConfig, write: &mut dyn Write) -> EFDResult<Vec<DocsFiscais>> {
     if let Some(dir) = &config.tmp_dir {
@@ -42,19 +43,6 @@ fn preparar_dir_temporario(dir: &Path) -> EFDResult<()> {
             path: dir.to_path_buf(),
         })?;
     Ok(())
-}
-
-/// Análise de um arquivo, com o seu nome no erro.
-fn analisar_arquivo(
-    multi: &MultiProgress,
-    arquivo: &Path,
-    index: usize,
-    total: usize,
-) -> EFDResult<Informacoes> {
-    analyze_one_file(multi, arquivo, index, total).map_loc(|error| EFDError::AnalyzeFileError {
-        source: Box::new(error),
-        arquivo: arquivo.to_path_buf(),
-    })
 }
 
 #[cfg(test)]

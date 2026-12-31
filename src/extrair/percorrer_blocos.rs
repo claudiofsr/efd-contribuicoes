@@ -19,6 +19,10 @@ use super::*;
 // Iteradores paralelos chamam esta função para processar blocos inteiros.
 // ============================================================================
 
+// ============================================================================
+// Despacho por bloco
+// ============================================================================
+
 pub fn process_block_lines(
     bloco: char,
     file: &SpedFile,
@@ -28,280 +32,185 @@ pub fn process_block_lines(
     let mut messages = Vec::new(); // Buffer local para mensagens deste bloco
 
     match bloco {
-        // Numero de registro no BlocoA
-        // rg -a '^\|A990\|' PISCOFINS_2021*.txt
-        /*
-        'A' => {
-            let records = file.get_bloco_a();
-            if !records.is_empty() {
-                BlocoAExtractor::default().process(records, ctx, &mut docs);
-            }
-        }
-        */
-        'A' => {
-            let records = file.get_bloco_a();
-            if !records.is_empty() {
-                // Identificador de "Pai Majoritário" para o Bloco A
-                let is_major_header = |r: &BlocoA| matches!(r, BlocoA::RA100(_));
-
-                let docs_a: Vec<DocsFiscais> = records
-                    // CAMADA 1: Agrupar por Estabelecimento (A010)
-                    .chunk_by(|_, next| !matches!(next, BlocoA::RA010(_)))
-                    .collect::<Vec<&[BlocoA]>>()
-                    .into_par_iter()
-                    .with_max_len(NUM_DE_ESTABELECIMENTOS) // Nº de Estabelecimentos distintos
-                    .flat_map(|establ_slice| {
-                        // 1. Extração do contexto de CNPJ do estabelecimento
-                        let current_cnpj = if let Some(BlocoA::RA010(r)) = establ_slice.first() {
-                            SpedContext::normalizar_cnpj_estabelecimento_opt(r.cnpj.as_deref())
-                        } else {
-                            None
-                        };
-
-                        establ_slice
-                            .chunk_by(|_current, next| !is_major_header(next))
-                            .collect::<Vec<&[BlocoA]>>()
-                            .into_par_iter()
-                            .with_min_len(LIMITE_LINHAS) // Nº de Pais A100 distintos
-                            .flat_map_iter(move |doc_chunk| {
-                                /*
-                                println!(
-                                    "grupo do BlocoA com {n} registros (1 Pai e {f} Filhos):",
-                                    n = doc_chunk.len(),
-                                    f = doc_chunk.len() - 1
-                                );
-                                doc_chunk
-                                    .iter()
-                                    .enumerate()
-                                    .take(5)
-                                    .for_each(|(idx, reg)| {
-                                        println!(" {n} {reg:?}", n = idx + 1);
-                                    });
-                                println!();
-                                */
-
-                                let mut local_docs = Vec::new();
-                                let mut extractor = BlocoAExtractor {
-                                    current_cnpj: current_cnpj.clone(),
-                                    ..Default::default()
-                                };
-                                extractor.process(doc_chunk, ctx, &mut local_docs);
-                                local_docs.into_iter()
-                            })
-                    })
-                    .collect(); // Mantém a ordem original do arquivo
-
-                docs.extend(docs_a);
-            }
-        }
-        /*
-        'C' => {
-            let records = file.get_bloco_c();
-            if !records.is_empty() {
-                BlocoCExtractor::default().process(records, ctx, &mut docs);
-            }
-        }
-        */
-        'C' => {
-            let records = file.get_bloco_c();
-            if !records.is_empty() {
-                // Auxiliar para identificar registros que "resetam" a hierarquia (Pais Majoritários)
-                let is_major_header = |r: &BlocoC| {
-                    matches!(
-                        r,
-                        BlocoC::RC100(_)
-                            | BlocoC::RC180(_)
-                            | BlocoC::RC190(_)
-                            | BlocoC::RC380(_)
-                            | BlocoC::RC395(_)
-                            | BlocoC::RC400(_)
-                            | BlocoC::RC490(_)
-                            | BlocoC::RC500(_)
-                            | BlocoC::RC600(_)
-                            | BlocoC::RC860(_)
-                    )
-                };
-
-                let docs_c: Vec<DocsFiscais> = records
-                    // CAMADA 1: Agrupar por Estabelecimento (C010)
-                    .chunk_by(|_current, next| !matches!(next, BlocoC::RC010(_)))
-                    .collect::<Vec<&[BlocoC]>>()
-                    .into_par_iter()
-                    .with_max_len(NUM_DE_ESTABELECIMENTOS) // Nº de Estabelecimentos distintos
-                    .flat_map(|establ_slice| {
-                        // Captura o CNPJ do estabelecimento para este slice
-                        let current_cnpj = if let Some(BlocoC::RC010(r)) = establ_slice.first() {
-                            SpedContext::normalizar_cnpj_estabelecimento_opt(r.cnpj.as_deref())
-                        } else {
-                            None
-                        };
-
-                        // CAMADA 2: Particionar o estabelecimento em grupos de documentos
-                        // Isso garante que um C100 e todos os seus C170 fiquem no mesmo chunk
-                        establ_slice
-                            .chunk_by(|_current, next| !is_major_header(next))
-                            .collect::<Vec<_>>()
-                            .into_par_iter()
-                            .with_min_len(LIMITE_LINHAS) // Nº de Pais C100 (por exemplo) distintos
-                            .flat_map_iter(move |doc_chunk| {
-                                let mut local_docs = Vec::new();
-                                let mut extractor = BlocoCExtractor {
-                                    current_cnpj: current_cnpj.clone(),
-                                    ..Default::default()
-                                };
-                                extractor.process(doc_chunk, ctx, &mut local_docs);
-                                local_docs.into_iter()
-                            })
-                    })
-                    .collect();
-
-                docs.extend(docs_c);
-            }
-        }
-        /*
-        'D' => {
-            let records = file.get_bloco_d();
-            if !records.is_empty() {
-                BlocoDExtractor::default().process(records, ctx, &mut docs);
-            }
-        }
-        */
-        'D' => {
-            let records = file.get_bloco_d();
-            if !records.is_empty() {
-                // Auxiliar para identificar registros que iniciam um novo documento ou resumo
-                let is_major_header = |r: &BlocoD| {
-                    matches!(
-                        r,
-                        BlocoD::RD100(_)
-                            | BlocoD::RD200(_)
-                            | BlocoD::RD300(_)
-                            | BlocoD::RD350(_)
-                            | BlocoD::RD500(_)
-                            | BlocoD::RD600(_)
-                    )
-                };
-
-                let docs_d: Vec<DocsFiscais> = records
-                    // CAMADA 1: Particionamento por Estabelecimento (D010)
-                    .chunk_by(|_, next| !matches!(next, BlocoD::RD010(_)))
-                    .collect::<Vec<_>>()
-                    .into_par_iter()
-                    .with_max_len(NUM_DE_ESTABELECIMENTOS) // Nº de Estabelecimentos distintos
-                    .flat_map(|establ_slice| {
-                        // Extração do contexto de CNPJ do estabelecimento atual
-                        let current_cnpj = if let Some(BlocoD::RD010(r)) = establ_slice.first() {
-                            SpedContext::normalizar_cnpj_estabelecimento_opt(r.cnpj.as_deref())
-                        } else {
-                            None
-                        };
-
-                        // CAMADA 2: Particionamento por Unidade de Documento
-                        // Agrupa o Pai e seus respectivos Filhos para processamento na mesma thread
-                        establ_slice
-                            .chunk_by(|_, next| !is_major_header(next))
-                            .collect::<Vec<_>>()
-                            .into_par_iter()
-                            .with_min_len(LIMITE_LINHAS) // Nº de Pais D100 (por exemplo) distintos
-                            .flat_map_iter(move |doc_chunk| {
-                                let mut local_docs = Vec::new();
-                                let mut extractor = BlocoDExtractor {
-                                    current_cnpj: current_cnpj.clone(),
-                                    ..Default::default()
-                                };
-                                extractor.process(doc_chunk, ctx, &mut local_docs);
-                                local_docs.into_iter()
-                            })
-                    })
-                    .collect();
-
-                docs.extend(docs_d);
-            }
-        }
-        /*
-        'F' => {
-            let records = file.get_bloco_f();
-            if !records.is_empty() {
-                BlocoFExtractor::default().process(records, ctx, &mut docs);
-            }
-        }
-        */
-        // No Bloco F, os registros não dependem do anterior. Podemos processá-los em chunks.
-        // O chunk_by percorre o slice e agrupa os elementos enquanto um predicado for verdadeiro.
-        // Para o Bloco F, definimos que "um novo grupo deve começar sempre que encontrarmos um F010".
-        'F' => {
-            let records = file.get_bloco_f();
-            if !records.is_empty() {
-                let docs_f: Vec<DocsFiscais> = records
-                    // Camada 1: Agrupa por F010 (Estabelecimentos)
-                    .chunk_by(|_, next| !matches!(next, BlocoF::RF010(_)))
-                    .collect::<Vec<_>>()
-                    .into_par_iter()
-                    .with_max_len(NUM_DE_ESTABELECIMENTOS) // Nº de Estabelecimentos distintos
-                    .flat_map(|establ_slice| {
-                        // Extraímos o contexto (CNPJ) do início do slice de forma segura
-                        // Isso permite que cada thread interna comece já sabendo a quem pertence o dado.
-                        let initial_cnpj = if let Some(BlocoF::RF010(reg)) = establ_slice.first() {
-                            SpedContext::normalizar_cnpj_estabelecimento_opt(reg.cnpj.as_deref())
-                        } else {
-                            None
-                        };
-
-                        // Camada 2: Paralelismo aninhado para processar a massa de dados (ex: 1 milhão de F100s)
-                        // Usamos par_chunks para que as 16 threads do i9 dividam o fardo deste slice gigante.
-                        establ_slice
-                            .par_chunks(LIMITE_LINHAS)
-                            .flat_map_iter(move |chunk| {
-                                let mut local_docs = Vec::with_capacity(chunk.len());
-                                let mut extractor = BlocoFExtractor {
-                                    current_cnpj: initial_cnpj.clone(),
-                                };
-                                extractor.process(chunk, ctx, &mut local_docs);
-                                local_docs.into_iter()
-                            })
-                    })
-                    .collect(); // O Rayon garante a ordem global (Pai antes de Filho e Establ. 1 antes de 2)
-
-                docs.extend(docs_f);
-            }
-        }
-        'I' => {
-            let records = file.get_bloco_i();
-            if !records.is_empty() {
-                BlocoIExtractor::default().process(records, ctx, &mut docs);
-            }
-        }
-        'M' => {
-            let records = file.get_bloco_m();
-            if !records.is_empty() {
-                let mut bloco_m = BlocoMExtractor::default();
-                bloco_m.process(records, ctx, &mut docs, &mut messages);
-
-                // Se houve correlação global, geramos o relatório.
-                if bloco_m.correlacao.correlacao_inexistente || log_enabled!(Level::Debug) {
-                    // Gera o relatório uma única vez
-                    let relatorio = bloco_m.correlacao.generate_report();
-
-                    if log_enabled!(Level::Debug) {
-                        print!("{}", relatorio);
-                    }
-
-                    if bloco_m.correlacao.correlacao_inexistente {
-                        messages.push(relatorio);
-                    }
-                }
-            }
-        }
+        'A' => docs = percorrer_bloco_a(file.get_bloco_a(), ctx),
+        'C' => docs = percorrer_bloco_c(file.get_bloco_c(), ctx),
+        'D' => docs = percorrer_bloco_d(file.get_bloco_d(), ctx),
+        'F' => docs = percorrer_bloco_f(file.get_bloco_f(), ctx),
+        'I' => BlocoIExtractor::default().process(file.get_bloco_i(), ctx, &mut docs),
+        'M' => percorrer_bloco_m(file.get_bloco_m(), ctx, &mut docs, &mut messages),
         '1' => {
-            let records = file.get_bloco_1();
-            if !records.is_empty() {
-                Bloco1Extractor::default().process(records, ctx, &mut docs, &mut messages);
-            }
+            Bloco1Extractor::default().process(file.get_bloco_1(), ctx, &mut docs, &mut messages)
         }
         _ => {}
     }
 
     (docs, messages)
+}
+
+/// Divide um bloco por estabelecimento (registros `x010`) e cada estabelecimento
+/// em fatias independentes, processadas em paralelo na ordem original do arquivo.
+fn por_estabelecimento<'a, R: Sync>(
+    records: &'a [R],
+    cnpj: impl for<'r> Fn(&'r R) -> Option<Option<&'r str>> + Sync,
+    fatiar: impl Fn(&'a [R]) -> Vec<&'a [R]> + Sync,
+    minimo_de_fatias: usize,
+    extrair: impl Fn(Option<Arc<str>>, &'a [R], &mut Vec<DocsFiscais>) + Sync,
+) -> Vec<DocsFiscais> {
+    records
+        // Camada 1: um grupo por estabelecimento
+        .chunk_by(|_, next| cnpj(next).is_none())
+        .collect::<Vec<_>>()
+        .into_par_iter()
+        .with_max_len(NUM_DE_ESTABELECIMENTOS)
+        .flat_map(|grupo| {
+            let atual = grupo
+                .first()
+                .and_then(&cnpj)
+                .and_then(SpedContext::normalizar_cnpj_estabelecimento_opt);
+            let extrair = &extrair;
+
+            // Camada 2: um pai e os seus filhos ficam na mesma fatia
+            fatiar(grupo)
+                .into_par_iter()
+                .with_min_len(minimo_de_fatias)
+                .flat_map_iter(move |fatia| {
+                    let mut docs = Vec::new();
+                    extrair(atual.clone(), fatia, &mut docs);
+                    docs
+                })
+        })
+        .collect()
+}
+
+/// Uma fatia começa em cada registro que inicia uma nova hierarquia.
+fn fatiar_por_pai<R>(grupo: &[R], eh_pai: impl Fn(&R) -> bool) -> Vec<&[R]> {
+    grupo.chunk_by(|_, next| !eh_pai(next)).collect()
+}
+
+fn percorrer_bloco_a(records: &[BlocoA], ctx: &SpedContext) -> Vec<DocsFiscais> {
+    por_estabelecimento(
+        records,
+        |r| match r {
+            BlocoA::RA010(r) => Some(r.cnpj.as_deref()),
+            _ => None,
+        },
+        |grupo| fatiar_por_pai(grupo, |r| matches!(r, BlocoA::RA100(_))),
+        LIMITE_LINHAS,
+        |current_cnpj, fatia, docs| {
+            let mut extractor = BlocoAExtractor {
+                current_cnpj,
+                ..Default::default()
+            };
+            extractor.process(fatia, ctx, docs);
+        },
+    )
+}
+
+fn percorrer_bloco_c(records: &[BlocoC], ctx: &SpedContext) -> Vec<DocsFiscais> {
+    let eh_pai = |r: &BlocoC| {
+        matches!(
+            r,
+            BlocoC::RC100(_)
+                | BlocoC::RC180(_)
+                | BlocoC::RC190(_)
+                | BlocoC::RC380(_)
+                | BlocoC::RC395(_)
+                | BlocoC::RC400(_)
+                | BlocoC::RC490(_)
+                | BlocoC::RC500(_)
+                | BlocoC::RC600(_)
+                | BlocoC::RC860(_)
+        )
+    };
+    por_estabelecimento(
+        records,
+        |r| match r {
+            BlocoC::RC010(r) => Some(r.cnpj.as_deref()),
+            _ => None,
+        },
+        |grupo| fatiar_por_pai(grupo, eh_pai),
+        LIMITE_LINHAS,
+        |current_cnpj, fatia, docs| {
+            let mut extractor = BlocoCExtractor {
+                current_cnpj,
+                ..Default::default()
+            };
+            extractor.process(fatia, ctx, docs);
+        },
+    )
+}
+
+fn percorrer_bloco_d(records: &[BlocoD], ctx: &SpedContext) -> Vec<DocsFiscais> {
+    let eh_pai = |r: &BlocoD| {
+        matches!(
+            r,
+            BlocoD::RD100(_)
+                | BlocoD::RD200(_)
+                | BlocoD::RD300(_)
+                | BlocoD::RD350(_)
+                | BlocoD::RD500(_)
+                | BlocoD::RD600(_)
+        )
+    };
+    por_estabelecimento(
+        records,
+        |r| match r {
+            BlocoD::RD010(r) => Some(r.cnpj.as_deref()),
+            _ => None,
+        },
+        |grupo| fatiar_por_pai(grupo, eh_pai),
+        LIMITE_LINHAS,
+        |current_cnpj, fatia, docs| {
+            let mut extractor = BlocoDExtractor {
+                current_cnpj,
+                ..Default::default()
+            };
+            extractor.process(fatia, ctx, docs);
+        },
+    )
+}
+
+/// No Bloco F os registros não dependem do anterior: fatias de tamanho fixo.
+fn percorrer_bloco_f(records: &[BlocoF], ctx: &SpedContext) -> Vec<DocsFiscais> {
+    por_estabelecimento(
+        records,
+        |r| match r {
+            BlocoF::RF010(r) => Some(r.cnpj.as_deref()),
+            _ => None,
+        },
+        |grupo| grupo.chunks(LIMITE_LINHAS).collect(),
+        1,
+        |current_cnpj, fatia, docs| {
+            docs.reserve(fatia.len());
+            BlocoFExtractor { current_cnpj }.process(fatia, ctx, docs);
+        },
+    )
+}
+
+fn percorrer_bloco_m(
+    records: &[BlocoM],
+    ctx: &SpedContext,
+    docs: &mut Vec<DocsFiscais>,
+    messages: &mut Vec<String>,
+) {
+    if records.is_empty() {
+        return;
+    }
+    let mut bloco_m = BlocoMExtractor::default();
+    bloco_m.process(records, ctx, docs, messages);
+
+    // Se houve correlação global, geramos o relatório (uma única vez).
+    if bloco_m.correlacao.correlacao_inexistente || log_enabled!(Level::Debug) {
+        let relatorio = bloco_m.correlacao.generate_report();
+
+        if log_enabled!(Level::Debug) {
+            print!("{relatorio}");
+        }
+
+        if bloco_m.correlacao.correlacao_inexistente {
+            messages.push(relatorio);
+        }
+    }
 }
 
 // ============================================================================
@@ -379,229 +288,273 @@ impl<'a> BlocoCExtractor<'a> {
         ctx: &SpedContext,
         docs: &mut Vec<DocsFiscais>,
     ) {
-        for bloco_c in records {
-            match bloco_c {
-                // --- Estabelecimento ---
-                BlocoC::RC010(r) => capture_cnpj!(self.current_cnpj, r),
-                // --- Documentos Fiscais (Pai C100) ---
-                BlocoC::RC100(pai) => {
-                    self.correlacao.clear();
-                    self.c100 = Some(pai);
-                    self.header = ParentHeader::new(pai);
-                }
-                BlocoC::RC110(reg) => {
-                    self.header.cod_inf = reg.cod_inf.as_deref();
-                }
-                BlocoC::RC170(filho) => {
-                    let doc = DocsBuilder::from_child_and_header(
+        for registro in records {
+            if let BlocoC::RC010(r) = registro {
+                capture_cnpj!(self.current_cnpj, r);
+            }
+            // Cada família ignora os registros que não são seus.
+            self.notas_de_mercadorias(registro, ctx, docs);
+            self.operacoes_e_consolidacoes(registro, ctx, docs);
+            self.vendas_ao_consumidor(registro, ctx, docs);
+            self.energia_e_equipamentos(registro, ctx, docs);
+        }
+    }
+
+    /// Notas fiscais (C100-C175).
+    fn notas_de_mercadorias(
+        &mut self,
+        registro: &'a BlocoC,
+        ctx: &SpedContext,
+        docs: &mut Vec<DocsFiscais>,
+    ) {
+        match registro {
+            // --- Documentos Fiscais (Pai C100) ---
+            BlocoC::RC100(pai) => {
+                self.correlacao.clear();
+                self.c100 = Some(pai);
+                self.header = ParentHeader::new(pai);
+            }
+            BlocoC::RC110(reg) => {
+                self.header.cod_inf = reg.cod_inf.as_deref();
+            }
+            BlocoC::RC170(filho) => {
+                let doc = DocsBuilder::from_child_and_header(
+                    ctx,
+                    filho,
+                    self.header.clone(),
+                    self.current_cnpj.clone(),
+                )
+                .resolve_pis_correlation(&mut self.correlacao, filho)
+                .build();
+
+                docs.push(doc)
+            }
+            BlocoC::RC175(reg) if self.c100.is_some() => docs.push(
+                DocsBuilder::from_child_and_header(
+                    ctx,
+                    reg,
+                    self.header.clone(),
+                    self.current_cnpj.clone(),
+                )
+                .build(),
+            ),
+            _ => {}
+        }
+    }
+
+    /// Operações com ST (C180-C185) e consolidação de notas (C190-C199).
+    fn operacoes_e_consolidacoes(
+        &mut self,
+        registro: &'a BlocoC,
+        ctx: &SpedContext,
+        docs: &mut Vec<DocsFiscais>,
+    ) {
+        match registro {
+            // --- Operações com ST (C180-C185) ---
+            BlocoC::RC180(pai) => {
+                self.c180 = Some(pai);
+                self.correlacao.clear();
+            }
+            BlocoC::RC181(r) => store_pis!(self.correlacao, r),
+            BlocoC::RC185(r) => {
+                process_correlations!(
+                    docs,
+                    ctx,
+                    self.current_cnpj,
+                    &mut self.correlacao,
+                    r,
+                    self.c180
+                );
+            }
+
+            // --- Consolidação de Notas (C190-C199) ---
+            BlocoC::RC190(pai) => {
+                self.c190 = Some(pai);
+                self.correlacao.clear();
+                self.c195_idxs.clear();
+            }
+            BlocoC::RC191(r) => store_pis!(self.correlacao, r),
+            BlocoC::RC195(r) => {
+                if let Some(pai) = self.c190 {
+                    let doc = DocsBuilder::from_child_and_parent(
                         ctx,
-                        filho,
-                        self.header.clone(),
+                        r,
+                        Some(pai),
                         self.current_cnpj.clone(),
                     )
-                    .resolve_pis_correlation(&mut self.correlacao, filho)
+                    .resolve_pis_correlation(&mut self.correlacao, r)
                     .build();
+                    docs.push(doc);
+                    self.c195_idxs.push(docs.len() - 1);
+                }
+            }
+            BlocoC::RC199(r) => {
+                // 1. Otimização: Se não há índices para atualizar, sai cedo.
+                if !self.c195_idxs.is_empty()
+                    && let Some(n) = &r.num_doc_imp
+                {
+                    let info_extra = format!("Número do documento de Importação: {}", n);
 
-                    docs.push(doc)
-                }
-                BlocoC::RC175(reg) => {
-                    if self.c100.is_some() {
-                        docs.push(
-                            DocsBuilder::from_child_and_header(
-                                ctx,
-                                reg,
-                                self.header.clone(),
-                                self.current_cnpj.clone(),
-                            )
-                            .build(),
-                        );
-                    }
-                }
-                // --- Operações com ST (C180-C185) ---
-                BlocoC::RC180(pai) => {
-                    self.c180 = Some(pai);
-                    self.correlacao.clear();
-                }
-                BlocoC::RC181(r) => store_pis!(self.correlacao, r),
-                BlocoC::RC185(r) => {
-                    process_correlations!(
-                        docs,
-                        ctx,
-                        self.current_cnpj,
-                        &mut self.correlacao,
-                        r,
-                        self.c180
-                    );
-                }
+                    // 2. Cria um Arc inicial para tentar reutilizar a alocação (clone barato)
+                    let info_arc: Arc<str> = Arc::from(info_extra);
 
-                // --- Consolidação de Notas (C190-C199) ---
-                BlocoC::RC190(pai) => {
-                    self.c190 = Some(pai);
-                    self.correlacao.clear();
-                    self.c195_idxs.clear();
-                }
-                BlocoC::RC191(r) => store_pis!(self.correlacao, r),
-                BlocoC::RC195(r) => {
-                    if let Some(pai) = self.c190 {
-                        let doc = DocsBuilder::from_child_and_parent(
-                            ctx,
-                            r,
-                            Some(pai),
-                            self.current_cnpj.clone(),
-                        )
-                        .resolve_pis_correlation(&mut self.correlacao, r)
-                        .build();
-                        docs.push(doc);
-                        self.c195_idxs.push(docs.len() - 1);
-                    }
-                }
-                BlocoC::RC199(r) => {
-                    // 1. Otimização: Se não há índices para atualizar, sai cedo.
-                    if !self.c195_idxs.is_empty()
-                        && let Some(n) = &r.num_doc_imp
-                    {
-                        let info_extra = format!("Número do documento de Importação: {}", n);
-
-                        // 2. Cria um Arc inicial para tentar reutilizar a alocação (clone barato)
-                        let info_arc: Arc<str> = Arc::from(info_extra);
-
-                        for &i in &self.c195_idxs {
-                            if let Some(d) = docs.get_mut(i) {
-                                d.complementar = Some(match &d.complementar {
-                                    None => info_arc.clone(),
-                                    Some(atual) if atual.is_empty() => info_arc.clone(),
-                                    Some(atual) => format!("{atual} {info_arc}").into(),
-                                });
-                            }
+                    for &i in &self.c195_idxs {
+                        if let Some(d) = docs.get_mut(i) {
+                            d.complementar = Some(match &d.complementar {
+                                None => info_arc.clone(),
+                                Some(atual) if atual.is_empty() => info_arc.clone(),
+                                Some(atual) => format!("{atual} {info_arc}").into(),
+                            });
                         }
                     }
                 }
-
-                // --- Notas Fiscais de Venda a Consumidor (C380-C385) ---
-                BlocoC::RC380(pai) => {
-                    self.c380 = Some(pai);
-                    self.correlacao.clear();
-                }
-                BlocoC::RC381(r) => store_pis!(self.correlacao, r),
-                BlocoC::RC385(r) => {
-                    process_correlations!(
-                        docs,
-                        ctx,
-                        self.current_cnpj,
-                        &mut self.correlacao,
-                        r,
-                        self.c380
-                    );
-                }
-
-                // --- Notas Fiscais de Serviço (C395-C396) ---
-                BlocoC::RC395(pai) => self.c395 = Some(pai),
-                BlocoC::RC396(r) => {
-                    process_child_and_parent!(docs, ctx, self.current_cnpj, r, self.c395);
-                }
-
-                // --- Cupons Fiscais ECF (C400-C485) ---
-                BlocoC::RC400(pai) => {
-                    self.c400 = Some(pai);
-                    self.c405 = None;
-                    self.correlacao.clear();
-                }
-                BlocoC::RC405(pai) => {
-                    self.c405 = Some(pai);
-                    self.correlacao.clear();
-                    // O modelo do documento é declarado no C400.
-                    self.header = ParentHeader {
-                        cod_mod: self.c400.and_then(|r| r.cod_mod.as_deref()).map(Arc::from),
-                        ..ParentHeader::new(pai)
-                    };
-                }
-                BlocoC::RC481(r) => store_pis!(self.correlacao, r),
-                BlocoC::RC485(r) => {
-                    if self.c405.is_some() {
-                        let doc = DocsBuilder::from_child_and_header(
-                            ctx,
-                            r,
-                            self.header.clone(),
-                            self.current_cnpj.clone(),
-                        )
-                        .resolve_pis_correlation(&mut self.correlacao, r)
-                        .build();
-                        docs.push(doc);
-                    }
-                }
-
-                // --- Resumo Diário (C490-C495) ---
-                BlocoC::RC490(pai) => {
-                    self.c490 = Some(pai);
-                    self.correlacao.clear();
-                }
-                BlocoC::RC491(r) => store_pis!(self.correlacao, r),
-                BlocoC::RC495(r) => {
-                    process_correlations!(
-                        docs,
-                        ctx,
-                        self.current_cnpj,
-                        &mut self.correlacao,
-                        r,
-                        self.c490
-                    );
-                }
-
-                // --- Energia/Gás/Água (C500-C505) ---
-                BlocoC::RC500(pai) => {
-                    self.c500 = Some(pai);
-                    self.correlacao.clear();
-                }
-                BlocoC::RC501(r) => store_pis!(self.correlacao, r),
-                BlocoC::RC505(r) => {
-                    process_correlations!(
-                        docs,
-                        ctx,
-                        self.current_cnpj,
-                        &mut self.correlacao,
-                        r,
-                        self.c500
-                    );
-                }
-
-                // --- Notas Consolidadas (C600-C605) ---
-                BlocoC::RC600(pai) => {
-                    self.c600 = Some(pai);
-                    self.correlacao.clear();
-                }
-                BlocoC::RC601(r) => store_pis!(self.correlacao, r),
-                BlocoC::RC605(r) => {
-                    process_correlations!(
-                        docs,
-                        ctx,
-                        self.current_cnpj,
-                        &mut self.correlacao,
-                        r,
-                        self.c600
-                    );
-                }
-
-                // --- Equipamento SAT (C860-C870) ---
-                BlocoC::RC860(pai) => self.c860 = Some(pai),
-                BlocoC::RC870(r) => {
-                    process_child_and_parent!(docs, ctx, self.current_cnpj, r, self.c860);
-                }
-
-                // --- Registros C880 (filho de C860, com suporte a registro isolado) ---
-                BlocoC::RC880(r) => {
-                    docs.push(
-                        DocsBuilder::from_child_and_parent(
-                            ctx,
-                            r,
-                            self.c860,
-                            self.current_cnpj.clone(),
-                        )
-                        .build(),
-                    );
-                }
-
-                _ => {} // Outros registros do Bloco C não processados para DocsFiscais
             }
+            _ => {}
+        }
+    }
+
+    /// Vendas a consumidor e cupons fiscais (C380-C495).
+    fn vendas_ao_consumidor(
+        &mut self,
+        registro: &'a BlocoC,
+        ctx: &SpedContext,
+        docs: &mut Vec<DocsFiscais>,
+    ) {
+        match registro {
+            // --- Notas Fiscais de Venda a Consumidor (C380-C385) ---
+            BlocoC::RC380(pai) => {
+                self.c380 = Some(pai);
+                self.correlacao.clear();
+            }
+            BlocoC::RC381(r) => store_pis!(self.correlacao, r),
+            BlocoC::RC385(r) => {
+                process_correlations!(
+                    docs,
+                    ctx,
+                    self.current_cnpj,
+                    &mut self.correlacao,
+                    r,
+                    self.c380
+                );
+            }
+
+            // --- Notas Fiscais de Serviço (C395-C396) ---
+            BlocoC::RC395(pai) => self.c395 = Some(pai),
+            BlocoC::RC396(r) => {
+                process_child_and_parent!(docs, ctx, self.current_cnpj, r, self.c395);
+            }
+
+            // --- Cupons Fiscais ECF (C400-C485) ---
+            BlocoC::RC400(pai) => {
+                self.c400 = Some(pai);
+                self.c405 = None;
+                self.correlacao.clear();
+            }
+            BlocoC::RC405(pai) => {
+                self.c405 = Some(pai);
+                self.correlacao.clear();
+                // O modelo do documento é declarado no C400.
+                self.header = ParentHeader {
+                    cod_mod: self.c400.and_then(|r| r.cod_mod.as_deref()).map(Arc::from),
+                    ..ParentHeader::new(pai)
+                };
+            }
+            BlocoC::RC481(r) => store_pis!(self.correlacao, r),
+            BlocoC::RC485(r) => {
+                if self.c405.is_some() {
+                    let doc = DocsBuilder::from_child_and_header(
+                        ctx,
+                        r,
+                        self.header.clone(),
+                        self.current_cnpj.clone(),
+                    )
+                    .resolve_pis_correlation(&mut self.correlacao, r)
+                    .build();
+                    docs.push(doc);
+                }
+            }
+
+            // --- Resumo Diário (C490-C495) ---
+            BlocoC::RC490(pai) => {
+                self.c490 = Some(pai);
+                self.correlacao.clear();
+            }
+            BlocoC::RC491(r) => store_pis!(self.correlacao, r),
+            BlocoC::RC495(r) => {
+                process_correlations!(
+                    docs,
+                    ctx,
+                    self.current_cnpj,
+                    &mut self.correlacao,
+                    r,
+                    self.c490
+                );
+            }
+            _ => {}
+        }
+    }
+
+    /// Energia, gás, água, notas consolidadas e SAT (C500-C880).
+    fn energia_e_equipamentos(
+        &mut self,
+        registro: &'a BlocoC,
+        ctx: &SpedContext,
+        docs: &mut Vec<DocsFiscais>,
+    ) {
+        match registro {
+            // --- Energia/Gás/Água (C500-C505) ---
+            BlocoC::RC500(pai) => {
+                self.c500 = Some(pai);
+                self.correlacao.clear();
+            }
+            BlocoC::RC501(r) => store_pis!(self.correlacao, r),
+            BlocoC::RC505(r) => {
+                process_correlations!(
+                    docs,
+                    ctx,
+                    self.current_cnpj,
+                    &mut self.correlacao,
+                    r,
+                    self.c500
+                );
+            }
+
+            // --- Notas Consolidadas (C600-C605) ---
+            BlocoC::RC600(pai) => {
+                self.c600 = Some(pai);
+                self.correlacao.clear();
+            }
+            BlocoC::RC601(r) => store_pis!(self.correlacao, r),
+            BlocoC::RC605(r) => {
+                process_correlations!(
+                    docs,
+                    ctx,
+                    self.current_cnpj,
+                    &mut self.correlacao,
+                    r,
+                    self.c600
+                );
+            }
+
+            // --- Equipamento SAT (C860-C870) ---
+            BlocoC::RC860(pai) => self.c860 = Some(pai),
+            BlocoC::RC870(r) => {
+                process_child_and_parent!(docs, ctx, self.current_cnpj, r, self.c860);
+            }
+
+            // --- Registros C880 (filho de C860, com suporte a registro isolado) ---
+            BlocoC::RC880(r) => {
+                docs.push(
+                    DocsBuilder::from_child_and_parent(
+                        ctx,
+                        r,
+                        self.c860,
+                        self.current_cnpj.clone(),
+                    )
+                    .build(),
+                );
+            }
+            _ => {}
         }
     }
 }

@@ -4,7 +4,10 @@ use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use std::{cmp::Reverse, collections::HashMap, fmt::Write, sync::Arc};
 
-use crate::{CodigoDoCredito, CodigoSituacaoTributaria, DECIMAL_VALOR, DecimalExt};
+use crate::{
+    CORRELACAO_COFINS_PIS, CodigoDoCredito, CodigoSituacaoTributaria, DECIMAL_VALOR, DecimalExt,
+    RegistroM500, RegistroM505,
+};
 
 // ============================================================================
 // SEÇÃO 5: CORRELATION MANAGER (REFACTOR)
@@ -591,5 +594,19 @@ impl CreditCorrelationManager {
         )
         .ok();
         report
+    }
+}
+
+/// Tenta obter a alíquota de PIS baseada na de COFINS usando a tabela estática.
+pub fn obter_pis_da_tabela_estatica(pai: &RegistroM500, filho: &RegistroM505) -> Option<Decimal> {
+    let aliq_cofins = pai.aliq_cofins?;
+    match CORRELACAO_COFINS_PIS.get(&aliq_cofins) {
+        Some(aliq_pis) => Some(*aliq_pis),
+        None => {
+            log::warn!(
+                "correlacionar_pis_cofins::obter_pis_da_tabela_estatica: sem correlação para aliq_cofins={aliq_cofins}; pai={pai:?}; filho={filho:?}"
+            );
+            None
+        }
     }
 }

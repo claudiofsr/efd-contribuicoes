@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use super::medir_ram::{formatar_bytes, sob_pressao_ram};
+use crate::comum::medir_ram::{formatar_bytes, sob_pressao_ram};
 
 struct EstadoAdmissao {
     em_voo: usize,

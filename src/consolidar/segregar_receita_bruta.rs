@@ -1,3 +1,5 @@
+//! Segrega a receita bruta usada no rateio dos créditos.
+
 use compact_str::CompactString;
 use itertools::Itertools;
 use rust_decimal::Decimal;

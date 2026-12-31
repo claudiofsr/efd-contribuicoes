@@ -1,3 +1,5 @@
+//! Ponto de entrada da linha de comando.
+
 use chrono::{DateTime, Local};
 use claudiofsr_lib::my_print;
 use colored::*;

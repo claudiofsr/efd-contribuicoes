@@ -1,7 +1,8 @@
+//! Lê o arquivo EFD em blocos de linhas, em paralelo.
+
 use crate::{
-    BUFFER_CAPACITY, Bloco0, DocsFiscais, EFDError, EFDResult, Informacoes, NEWLINE_BYTE,
-    Registro0000, ResultExt, SpedContext, SpedFile, SpedRecord, parse_sped_fields,
-    process_block_lines,
+    BUFFER_CAPACITY, Bloco0, EFDError, EFDResult, NEWLINE_BYTE, Registro0000, ResultExt, SpedFile,
+    SpedRecord, parse_sped_fields,
 };
 
 use chrono::Datelike;
@@ -14,106 +15,8 @@ use std::{
     fs::File,
     io::{BufRead, BufReader, ErrorKind, Read},
     path::Path,
-    sync::Arc,
 };
 
-/// Analisa um único arquivo EFD, extraindo informações e gerando
-/// documentos fiscais, DocsFiscais.
-///
-/// O processo é dividido em:
-/// 1. Leitura e Parsing Paralelo do arquivo para memória (`SpedFile`).
-/// 2. Ordenação dos registros para garantir integridade hierárquica.
-/// 3. Criação do Contexto (Lookup Tables) baseado no Bloco 0.
-/// 4. Processamento Paralelo dos Blocos de Movimento (A, C, D, F, I, M, P, 1, 9).
-pub fn analyze_one_file(
-    multiprogressbar: &MultiProgress,
-    arquivo: &Path,
-    index: usize,
-    total: usize,
-) -> EFDResult<Informacoes> {
-    // 1. Leitura e Parsing do Arquivo (IO + CPU Paralelo)
-    let mut sped_file = read_and_parse_file(arquivo, multiprogressbar, index, total)?;
-
-    // 2. Ordenação (Essencial para garantir hierarquia Pai -> Filho)
-    // Crucial: Garante que C100 venha antes de C170, mesmo após parse paralelo.
-    // O processamento paralelo de leitura pode embaralhar as linhas dentro dos blocos.
-    sped_file.sort_records_by_line_number();
-
-    // 3. Construção do Contexto (tabelas globais) passando o Bloco0.
-    // Necessário processar sequencialmente o Bloco0 antes dos demais.
-    // Ao final desta função, Bloco0 sairá de escopo e será LIBERADO da memória.
-    // Passa bloco0 POR VALOR (move ownership).
-    let context = Arc::new(SpedContext::new(sped_file.take_bloco_0(), arquivo)?);
-    // println!("sped_context: {sped_context:?}");
-
-    // Aqui, Bloco0 já foi destruído automaticamente pelo Rust!
-    // A memória está limpa para o Rayon começar o trabalho pesado.
-
-    // 4. Agora o sped_file (sem o Bloco0) vai para o Arc.
-    // As threads do Rayon não carregarão o peso do Bloco0 morto.
-    // Encapsula em Arc para compartilhamento barato entre threads
-    let sped_file_arc = Arc::new(sped_file);
-
-    // 5. Processamento dos Blocos em Paralelo
-    // Definimos a ordem de blocos. Bloco 0 já foi processado no contexto.
-    let blocks_to_process = ['A', 'C', 'D', 'F', 'I', 'M', '1'];
-
-    // println!("processar blocos do arquivo EFD: {:?}", arquivo);
-
-    // 1. Scatter (Paralelo)
-    // O unzip() ou collect() aqui é muito eficiente e mantém a ordem dos blocos
-    // unzip() separa os (Vec<Docs>, Vec<String>) em dois Vec<Vec<...>>
-    let (docs_vecs, msgs_vecs): (Vec<Vec<DocsFiscais>>, Vec<Vec<String>>) = blocks_to_process
-        .into_par_iter()
-        .map(|bloco| process_block_lines(bloco, &sped_file_arc, &context))
-        .unzip();
-
-    // std::process::exit(0);
-
-    // 2. Gather de Documentos (Sequencial e Otimizado)
-    let total_docs: usize = docs_vecs.iter().map(|v| v.len()).sum();
-    let mut all_docs = Vec::with_capacity(total_docs);
-    for mut docs in docs_vecs {
-        all_docs.append(&mut docs); // Move os ponteiros, zero cópia de dados
-    }
-
-    // 3. Gather de Mensagens (Sequencial e Otimizado)
-    let total_msg_len: usize = msgs_vecs
-        .iter()
-        .flat_map(|v| v.iter().map(|s| s.len()))
-        .sum();
-    let mut all_messages = String::with_capacity(total_msg_len);
-    for msgs in msgs_vecs {
-        for msg in msgs {
-            all_messages.push_str(&msg);
-        }
-    }
-
-    // Enumerar todas as linhas
-    // all_docs.par_iter_mut().enumerate().for_each(|(index, docs)| {docs.linhas = index + 2;});
-
-    // 3. Agregação final das mensagens
-    // Se o relatório existir, adicionamos ao final das mensagens acumuladas
-    if let Some(registro_0111) = &context.registro_0111 {
-        all_messages.push_str(&registro_0111.generate_report());
-        all_messages.push('\n');
-    }
-
-    let cnpj_base = Arc::clone(&context.estabelecimento_cnpj_base);
-
-    // Return the aggregated results.
-    Ok(Informacoes {
-        cnpj_base,
-        periodo_de_apuracao: context.periodo_de_apuracao.unwrap_or_default(),
-        messages: all_messages, // Mensagens acumuladas
-        all_docs,
-    })
-}
-
-/// Lê o arquivo e converte em estrutura SpedFile usando Rayon.
-///
-/// Padrão "Hybrid Iterator" (Sequencial para o Header -> Paralelo para o Body),
-/// que é a forma mais eficiente de processar arquivos lineares onde o início dita o contexto.
 /// Tamanho alvo de cada bloco de linhas lido para distribuição via Rayon (~1 MiB).
 const CHUNK_BYTES: usize = 1024 * 1024;
 
@@ -217,6 +120,10 @@ impl Iterator for ChunkReader<'_> {
     }
 }
 
+/// Lê o arquivo e converte em estrutura SpedFile usando Rayon.
+///
+/// Padrão "Hybrid Iterator" (Sequencial para o Header -> Paralelo para o Body),
+/// que é a forma mais eficiente de processar arquivos lineares onde o início dita o contexto.
 pub fn read_and_parse_file(
     path: &Path,
     multiprogressbar: &MultiProgress,
@@ -442,11 +349,7 @@ pub fn get_string_utf8<'a>(
 // cargo test -- --show-output
 
 /// Run tests with:
-/// cargo test -- --show-output analyze_one_tests
-#[cfg(test)]
-#[path = "../tests/ler_arquivo_tests.rs"]
-mod ler_arquivo_tests;
-
+/// cargo test -- --show-output ler_arquivo
 #[cfg(test)]
 #[path = "../tests/ler_arquivo_blocos_tests.rs"]
 mod ler_arquivo_blocos_tests;

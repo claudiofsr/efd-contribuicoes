@@ -1,3 +1,5 @@
+//! Estratégias de memória para gerar o Excel (`--memory-mode`).
+
 use clap::ValueEnum;
 use rust_xlsxwriter::{Workbook, Worksheet};
 use serde::{Deserialize, Serialize};
@@ -35,5 +37,5 @@ impl ExcelMemoryMode {
 }
 
 #[cfg(test)]
-#[path = "../../tests/escolher_memoria_tests.rs"]
+#[path = "../tests/escolher_memoria_tests.rs"]
 mod escolher_memoria_tests;

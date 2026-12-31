@@ -1,3 +1,5 @@
+//! Somas, formatação para exibição e agregação de registros.
+
 use crate::{CNPJBase, DATE_FORMAT, DECIMAL_VALOR, DecimalExt, EFDResult, Mes, MesesDoAno};
 use chrono::Local;
 use compact_str::CompactString;

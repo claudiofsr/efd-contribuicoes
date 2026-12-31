@@ -1,4 +1,5 @@
 use super::*;
+use crate::ExcelExtension;
 
 #[test]
 fn formatar_colunas() {

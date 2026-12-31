@@ -1,3 +1,5 @@
+//! Transforma cada linha do arquivo no seu registro.
+
 use crate::{DELIMITER_CHAR, EFDResult, dispatch_sped_parsers, ler::*};
 use std::path::Path;
 

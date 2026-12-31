@@ -1,27 +1,19 @@
+//! `DocsFiscais`, a linha de detalhe, e as suas regras de negócio.
+
 use chrono::{Datelike, NaiveDate};
 use claudiofsr_lib::{CFOP_VENDA_DE_IMOBILIZADO, OUTRAS_RECEITAS_REGEX};
 use compact_str::CompactString;
-use csv::StringRecord;
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use rust_decimal_macros::dec;
-use rust_xlsxwriter::{ExcelDateTime, Worksheet, serialize_option_datetime_to_excel};
+use rust_xlsxwriter::serialize_option_datetime_to_excel;
 use serde::{Deserialize, Serialize, Serializer};
-use std::{fmt::Write, sync::Arc};
+use std::sync::Arc;
 use struct_iterable::Iterable;
 
 use crate::{
-    Chave, Cnpj, CodigoDoCredito, CodigoSituacaoTributaria, ColumnFormat, Cpf, EFDError, EFDResult,
-    ExcelExtension, FieldKind, IndicadorDeOrigem, MesesDoAno, ModeloDoc, NaturezaBaseCalculo, Ncm,
-    OverflowGuard, TipoDeCredito, TipoDeOperacao, TipoDoItem,
+    Chave, Cnpj, CodigoDoCredito, CodigoSituacaoTributaria, Cpf, IndicadorDeOrigem, MesesDoAno,
+    ModeloDoc, NaturezaBaseCalculo, Ncm, TipoDeCredito, TipoDeOperacao, TipoDoItem,
 };
-
-#[derive(Debug, Clone)]
-pub struct Informacoes {
-    pub cnpj_base: Arc<str>,
-    pub periodo_de_apuracao: NaiveDate,
-    pub messages: String,
-    pub all_docs: Vec<DocsFiscais>,
-}
 
 /// Os derives de `serde` formatam o CSV e o Excel; os de `borsh` guardam os
 /// valores sem perda nos temporários do modo `--stream`.
@@ -272,19 +264,6 @@ fn ler_data<R: borsh::io::Read>(entrada: &mut R) -> borsh::io::Result<Option<Nai
         .transpose()
 }
 
-impl ExcelExtension for DocsFiscais {
-    fn escrever_linha_excel(
-        &self,
-        worksheet: &mut Worksheet,
-        row: u32,
-        kinds: &[ColumnFormat],
-        buf: &mut String,
-    ) -> EFDResult<bool> {
-        self.escrever_linha_excel_direta(worksheet, row, kinds, buf)?;
-        Ok(true)
-    }
-}
-
 /// Helper function to serialize Option<Decimal> as f64 (Excel Number)
 pub fn serialize_option_decimal<S>(
     value: &Option<Decimal>,
@@ -380,15 +359,6 @@ where
     }
 }
 
-/// Formata `Decimal` preservando zero (`0.0`) e toda a precisão decimal no CSV.
-fn formatar_decimal_csv(decimal: Decimal, buf: &mut String) {
-    buf.clear();
-    let _ = write!(buf, "{}", decimal.normalize());
-    if !buf.contains('.') {
-        buf.push_str(".0");
-    }
-}
-
 fn serialize_com_formatter<S, F>(valor: &str, serializer: S, escrever: F) -> Result<S::Ok, S::Error>
 where
     S: Serializer,
@@ -461,318 +431,9 @@ fn serialize_modelo_opt<S: Serializer>(
     serialize_com_formatter_opt(valor, serializer, |v, f| ModeloDoc::write_formatted(v, f))
 }
 
-/// Preenche um campo CSV com o valor formatado, reutilizando `buf`.
-#[inline]
-fn push_formatado(
-    record: &mut StringRecord,
-    buf: &mut String,
-    valor: &str,
-    formatar: fn(&str, &mut String),
-) {
-    formatar(valor, buf);
-    record.push_field(buf.as_str());
-}
-
-#[inline]
-fn push_formatado_opt(
-    record: &mut StringRecord,
-    buf: &mut String,
-    valor: Option<&str>,
-    formatar: fn(&str, &mut String),
-) {
-    match valor {
-        Some(v) => push_formatado(record, buf, v, formatar),
-        None => record.push_field(""),
-    }
-}
-
-/// Escritor direto para `DocsFiscais` com bloqueio de transbordamento em passagem única.
-struct DiretaWriter<'a> {
-    worksheet: &'a mut Worksheet,
-    row: u32,
-    col: u16,
-    guard: OverflowGuard,
-    kinds: &'a [ColumnFormat],
-}
-
-impl<'a> DiretaWriter<'a> {
-    fn new(worksheet: &'a mut Worksheet, row: u32, kinds: &'a [ColumnFormat]) -> Self {
-        Self {
-            worksheet,
-            row,
-            col: 0,
-            guard: OverflowGuard::new(),
-            kinds,
-        }
-    }
-
-    #[inline]
-    fn esquerda_texto(&self) -> bool {
-        self.col > 0 && self.kinds.get(usize::from(self.col - 1)) == Some(&ColumnFormat::Text)
-    }
-
-    fn write_str(&mut self, s: &str) -> EFDResult<()> {
-        let kind = FieldKind::from_str_value(s);
-        if self.guard.bloquear(self.esquerda_texto(), kind) {
-            self.worksheet.write_string(self.row, self.col, " ")?;
-        } else if !s.is_empty() {
-            self.worksheet.write_string(self.row, self.col, s)?;
-        }
-        self.col += 1;
-        Ok(())
-    }
-
-    fn write_str_opt(&mut self, s_opt: Option<&str>) -> EFDResult<()> {
-        match s_opt {
-            Some(s) => self.write_str(s),
-            None => self.write_str(""),
-        }
-    }
-
-    fn write_formatado(
-        &mut self,
-        valor: &str,
-        buf: &mut String,
-        formatar: fn(&str, &mut String),
-    ) -> EFDResult<()> {
-        formatar(valor, buf);
-        self.write_str(buf.as_str())
-    }
-
-    fn write_formatado_opt(
-        &mut self,
-        valor: Option<&str>,
-        buf: &mut String,
-        formatar: fn(&str, &mut String),
-    ) -> EFDResult<()> {
-        match valor {
-            Some(v) => self.write_formatado(v, buf, formatar),
-            None => self.write_str(""),
-        }
-    }
-
-    fn write_fmt_opt<T, F>(&mut self, opt: Option<T>, buf: &mut String, fill: F) -> EFDResult<()>
-    where
-        F: FnOnce(T, &mut String),
-    {
-        match opt {
-            Some(v) => {
-                buf.clear();
-                fill(v, buf);
-                self.write_str(buf.as_str())
-            }
-            None => self.write_str(""),
-        }
-    }
-
-    fn write_number_opt(&mut self, val_opt: Option<f64>) -> EFDResult<()> {
-        let kind = if val_opt.is_some() {
-            FieldKind::Other
-        } else {
-            FieldKind::Empty
-        };
-        if self.guard.bloquear(self.esquerda_texto(), kind) {
-            self.worksheet.write_string(self.row, self.col, " ")?;
-        } else if let Some(v) = val_opt {
-            self.worksheet.write_number(self.row, self.col, v)?;
-        }
-        self.col += 1;
-        Ok(())
-    }
-
-    fn write_decimal_opt(&mut self, val_opt: Option<Decimal>) -> EFDResult<()> {
-        let float_opt = match val_opt {
-            Some(d) => Some(d.to_f64().ok_or_else(|| {
-                EFDError::Other("Decimal fora do intervalo numérico do Excel".into())
-            })?),
-            None => None,
-        };
-        self.write_number_opt(float_opt)
-    }
-
-    fn write_date_opt(&mut self, data_opt: Option<NaiveDate>) -> EFDResult<()> {
-        let kind = if data_opt.is_some() {
-            FieldKind::Other
-        } else {
-            FieldKind::Empty
-        };
-        if self.guard.bloquear(self.esquerda_texto(), kind) {
-            self.worksheet.write_string(self.row, self.col, " ")?;
-        } else if let Some(d) = data_opt {
-            let ano = u16::try_from(d.year()).map_err(|_| {
-                EFDError::Other(format!("Ano fora do intervalo do Excel: {}", d.year()))
-            })?;
-            let dt = ExcelDateTime::from_ymd(ano, d.month() as u8, d.day() as u8)?;
-            self.worksheet.write_datetime(self.row, self.col, &dt)?;
-        }
-        self.col += 1;
-        Ok(())
-    }
-}
-
 impl DocsFiscais {
     pub fn bloco(&self) -> char {
         self.registro.chars().next().unwrap_or('?')
-    }
-
-    /// Preenche `record` com os 42 campos CSV de `DocsFiscais` reutilizando `buf`,
-    /// eliminando reflection (`Iterable`) e centenas de milhões de alocações no heap.
-    pub fn preencher_registro_csv(&self, record: &mut StringRecord, buf: &mut String) {
-        record.clear();
-
-        #[inline]
-        fn push_display<T: std::fmt::Display>(
-            record: &mut StringRecord,
-            buf: &mut String,
-            opt: Option<T>,
-        ) {
-            match opt {
-                Some(v) => {
-                    buf.clear();
-                    let _ = write!(buf, "{v}");
-                    record.push_field(buf.as_str());
-                }
-                None => record.push_field(""),
-            }
-        }
-
-        #[inline]
-        fn push_decimal(record: &mut StringRecord, buf: &mut String, opt: Option<Decimal>) {
-            match opt {
-                Some(decimal) => {
-                    formatar_decimal_csv(decimal, buf);
-                    record.push_field(buf.as_str());
-                }
-                None => record.push_field(""),
-            }
-        }
-
-        push_display(record, buf, Some(self.linhas));
-        record.push_field(&self.arquivo_efd);
-        push_display(record, buf, self.num_linha_efd);
-        push_formatado(record, buf, &self.estabelecimento_cnpj, Cnpj::format);
-        record.push_field(self.estabelecimento_nome.as_deref().unwrap_or_default());
-        push_display(record, buf, self.periodo_de_apuracao);
-        push_display(record, buf, self.ano);
-        push_display(record, buf, self.trimestre);
-        push_display(record, buf, self.mes.map(|m| m as u8));
-        push_display(record, buf, self.tipo_de_operacao.map(|t| t as u8));
-        push_display(record, buf, self.indicador_de_origem.map(|i| i as u8));
-        push_display(record, buf, self.cod_credito.map(|c| c.to_u16()));
-        push_display(record, buf, self.tipo_de_credito.map(|t| t as u8));
-        record.push_field(&self.registro);
-        push_display(record, buf, self.cst.map(|c| c as u16));
-        push_display(record, buf, self.cfop);
-        push_display(record, buf, self.natureza_bc.map(|n| n as u16));
-        push_formatado_opt(record, buf, self.participante_cnpj.as_deref(), Cnpj::format);
-        push_formatado_opt(record, buf, self.participante_cpf.as_deref(), Cpf::format);
-        record.push_field(self.participante_nome.as_deref().unwrap_or_default());
-        push_display(record, buf, self.num_doc);
-        push_formatado_opt(record, buf, self.chave_doc.as_deref(), Chave::format);
-        push_formatado_opt(
-            record,
-            buf,
-            self.modelo_doc_fiscal.as_deref(),
-            ModeloDoc::format,
-        );
-        push_display(record, buf, self.num_item);
-        match self.tipo_item {
-            Some(tipo) => {
-                buf.clear();
-                let _ = write!(buf, "{:02} - {}", tipo as u8, tipo);
-                record.push_field(buf.as_str());
-            }
-            None => record.push_field(""),
-        }
-        record.push_field(self.descr_item.as_deref().unwrap_or_default());
-        push_formatado_opt(record, buf, self.cod_ncm.as_deref(), Ncm::format);
-        record.push_field(self.nat_operacao.as_deref().unwrap_or_default());
-        record.push_field(self.complementar.as_deref().unwrap_or_default());
-        record.push_field(self.nome_da_conta.as_deref().unwrap_or_default());
-        push_display(record, buf, self.data_emissao);
-        push_display(record, buf, self.data_entrada);
-        push_decimal(record, buf, self.valor_item);
-        push_decimal(record, buf, self.valor_bc);
-        push_decimal(record, buf, self.aliq_pis);
-        push_decimal(record, buf, self.aliq_cofins);
-        push_decimal(record, buf, self.valor_pis);
-        push_decimal(record, buf, self.valor_cofins);
-        push_decimal(record, buf, self.valor_iss);
-        push_decimal(record, buf, self.valor_bc_icms);
-        push_decimal(record, buf, self.aliq_icms);
-        push_decimal(record, buf, self.valor_icms);
-    }
-
-    /// Escreve os 42 campos diretamente na planilha por índice de coluna (sem Serde HashMap).
-    pub fn escrever_linha_excel_direta(
-        &self,
-        worksheet: &mut Worksheet,
-        row: u32,
-        kinds: &[ColumnFormat],
-        buf: &mut String,
-    ) -> EFDResult<()> {
-        let mut w = DiretaWriter::new(worksheet, row, kinds);
-
-        w.write_number_opt(Some(self.linhas as f64))?;
-        w.write_str(&self.arquivo_efd)?;
-        w.write_number_opt(self.num_linha_efd.map(|v| v as f64))?;
-        w.write_formatado(&self.estabelecimento_cnpj, buf, Cnpj::format)?;
-        w.write_str_opt(self.estabelecimento_nome.as_deref())?;
-        w.write_date_opt(self.periodo_de_apuracao)?;
-        w.write_number_opt(self.ano.map(f64::from))?;
-        w.write_number_opt(self.trimestre.map(f64::from))?;
-        w.write_str_opt(self.mes.map(MesesDoAno::as_str))?;
-        w.write_str_opt(self.tipo_de_operacao.as_ref().map(TipoDeOperacao::as_str))?;
-        w.write_str_opt(self.indicador_de_origem.map(IndicadorDeOrigem::as_str))?;
-        w.write_number_opt(self.cod_credito.map(|c| f64::from(c.to_u16())))?;
-        w.write_fmt_opt(self.tipo_de_credito, buf, |t, b| {
-            let _ = t.write_descricao_com_codigo(b);
-        })?;
-        w.write_str(&self.registro)?;
-        w.write_fmt_opt(
-            self.cst.filter(|c| (1..100).contains(&c.code())),
-            buf,
-            |cst, b| {
-                let _ = cst.write_descricao_com_codigo(b);
-            },
-        )?;
-        w.write_number_opt(self.cfop.map(f64::from))?;
-        w.write_fmt_opt(self.natureza_bc, buf, |nat, b| {
-            let _ = nat.write_descricao_com_codigo(b);
-        })?;
-        w.write_formatado_opt(self.participante_cnpj.as_deref(), buf, Cnpj::format)?;
-        w.write_formatado_opt(self.participante_cpf.as_deref(), buf, Cpf::format)?;
-        w.write_str_opt(self.participante_nome.as_deref())?;
-        w.write_number_opt(self.num_doc.map(|v| v as f64))?;
-        w.write_formatado_opt(self.chave_doc.as_deref(), buf, Chave::format)?;
-        w.write_formatado_opt(self.modelo_doc_fiscal.as_deref(), buf, ModeloDoc::format)?;
-        w.write_number_opt(self.num_item.map(f64::from))?;
-        w.write_str_opt(self.tipo_item.map(TipoDoItem::as_str))?;
-        w.write_str_opt(self.descr_item.as_deref())?;
-        w.write_formatado_opt(self.cod_ncm.as_deref(), buf, Ncm::format)?;
-        w.write_str_opt(self.nat_operacao.as_deref())?;
-        w.write_str_opt(self.complementar.as_deref())?;
-        w.write_str_opt(self.nome_da_conta.as_deref())?;
-        w.write_date_opt(self.data_emissao)?;
-        w.write_date_opt(self.data_entrada)?;
-        w.write_decimal_opt(self.valor_item)?;
-        w.write_decimal_opt(self.valor_bc)?;
-        w.write_decimal_opt(self.aliq_pis)?;
-        w.write_decimal_opt(self.aliq_cofins)?;
-        w.write_decimal_opt(self.valor_pis)?;
-        w.write_decimal_opt(self.valor_cofins)?;
-        w.write_decimal_opt(self.valor_iss)?;
-        w.write_decimal_opt(self.valor_bc_icms)?;
-        w.write_decimal_opt(self.aliq_icms)?;
-        w.write_decimal_opt(self.valor_icms)?;
-        Ok(())
-    }
-
-    pub fn get_values(&self) -> Vec<String> {
-        let mut record = StringRecord::new();
-        let mut buf = String::with_capacity(64);
-        self.preencher_registro_csv(&mut record, &mut buf);
-        record.iter().map(str::to_string).collect()
     }
 
     /// Retorna o CNPJ Base formatado (`XX.XXX.XXX`) a partir do valor cru.
@@ -868,11 +529,3 @@ impl DocsFiscais {
 #[cfg(test)]
 #[path = "../tests/documento_fiscal_tests.rs"]
 mod documento_fiscal_tests;
-
-#[cfg(test)]
-#[path = "../tests/gravar_csv_seguro_tests.rs"]
-mod gravar_csv_seguro_tests;
-
-#[cfg(test)]
-#[path = "../tests/gravar_csv_literal_tests.rs"]
-mod gravar_csv_literal_tests;

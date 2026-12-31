@@ -1,3 +1,5 @@
+//! Créditos por Natureza da Base de Cálculo, com o rateio.
+
 use compact_str::CompactString;
 use rayon::prelude::*;
 use rust_decimal::Decimal;
@@ -19,12 +21,12 @@ use tabled::{
 };
 
 use crate::{
-    AppConfig, CSTOption, CodigoDoCredito, CodigoSituacaoTributaria, DECIMAL_ALIQ, DecimalExt,
-    Despise, DocsFiscais, EFDResult, ExcelExtension, MesesDoAno, NatBCOption, NaturezaBaseCalculo,
-    RowStyle, TipoDeCredito, TipoDeOperacao, TipoDeRateio, Tributo, apurar_receita_bruta,
-    cnpjs_com_periodo_multiplo, consolidar_registros, display_cst, display_decimal, display_mes,
-    display_value, realizar_somas_trimestrais_por_cnpj, serialize_cst, serialize_natureza_opt,
-    serialize_option_decimal, somar_opt,
+    AllValues, Ano, AppConfig, CNPJBase, CSTOption, CodigoDoCredito, CodigoSituacaoTributaria, Cst,
+    DECIMAL_ALIQ, DecimalExt, Despise, DocsFiscais, EFDResult, Mes, MesesDoAno, NatBCOption,
+    NaturezaBaseCalculo, TipoDeCredito, TipoDeOperacao, TipoDeRateio, Tributo,
+    apurar_receita_bruta, cnpjs_com_periodo_multiplo, consolidar_registros, display_cst,
+    display_decimal, display_mes, display_value, realizar_somas_trimestrais_por_cnpj,
+    serialize_cst, serialize_natureza_opt, serialize_option_decimal, somar_opt,
 };
 
 use CodigoSituacaoTributaria::*;
@@ -313,25 +315,6 @@ pub struct AnaliseDosCreditos {
     )]
     #[tabled(rename = "RB_Cum", display = "display_decimal")]
     pub valor_rb_cum: Option<Decimal>,
-}
-
-impl ExcelExtension for AnaliseDosCreditos {
-    fn row_style(&self) -> RowStyle {
-        match self.natureza_bc {
-            // "Soma" - Intervalo 101 a 199 ou 300
-            // Utiliza o método auxiliar para o range 101..=199 e verifica o 300 explicitamente
-            Some(n) if (n.eh_soma_de_bc() || n == BaseSomaValorTotal) => RowStyle::Soma,
-
-            // "Crédito Disponível após Descontos" (221 | 225)
-            Some(CreditoAposDescontosPis | CreditoAposDescontosCofins) => RowStyle::Desconto,
-
-            // "Saldo de Crédito Passível de Desconto ou Ressarcimento" (301 | 305)
-            Some(SaldoDisponivelPis | SaldoDisponivelCofins) => RowStyle::Saldo,
-
-            // Caso padrão (Naturezas de operação 01..18, ajustes, outros ou None)
-            _ => RowStyle::Default,
-        }
-    }
 }
 
 fn serialize_tipo_de_credito<S>(
@@ -1031,6 +1014,49 @@ fn get_analises(info_ordenada: &[(Chaves, Valores)]) -> Vec<AnaliseDosCreditos> 
 
 //----------------------------------------------------------------------------//
 //                                   Tests                                    //
+
+impl Ano for Chaves {
+    fn get_ano(&self) -> Option<i32> {
+        self.ano
+    }
+}
+
+impl Mes for Chaves {
+    fn get_mes(&self) -> Option<MesesDoAno> {
+        self.mes
+    }
+    fn set_mes(&mut self, m: Option<MesesDoAno>) {
+        self.mes = m;
+    }
+}
+
+impl Cst for Chaves {
+    fn get_cst(&self) -> Option<CodigoSituacaoTributaria> {
+        self.cst
+    }
+}
+
+impl CNPJBase for Chaves {
+    fn get_cnpj_base(&self) -> CompactString {
+        self.cnpj_base.clone()
+    }
+}
+
+impl AllValues for AnaliseDosCreditos {
+    fn get_all_values(&mut self) -> Vec<&mut Decimal> {
+        [
+            &mut self.valor_bc,
+            &mut self.valor_rbnc_trib,
+            &mut self.valor_rbnc_ntrib,
+            &mut self.valor_rbnc_exp,
+            &mut self.valor_rb_cum,
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+}
+
 //----------------------------------------------------------------------------//
 //
 // cargo test -- --help

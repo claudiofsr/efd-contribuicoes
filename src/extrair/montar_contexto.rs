@@ -1,3 +1,5 @@
+//! Tabelas do Bloco 0 consultadas na extração.
+
 use chrono::NaiveDate;
 use compact_str::CompactString;
 use rayon::prelude::*;

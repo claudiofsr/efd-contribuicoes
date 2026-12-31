@@ -8,9 +8,8 @@ use std::sync::Arc;
 use indicatif::MultiProgress;
 use rust_xlsxwriter::{Workbook, Worksheet};
 
-use super::{
-    ExcelMemoryMode, FormatRegistry, SheetType, process_sheet_type, process_sheet_type_sequential,
-};
+use super::{FormatRegistry, SheetType, process_sheet_type, process_sheet_type_sequential};
+use crate::ExcelMemoryMode;
 use crate::{AnaliseDosCreditos, ConsolidacaoCST, DocsFiscais, EFDResult};
 
 /// Container unificado com fatias imutáveis das três coleções do relatório.

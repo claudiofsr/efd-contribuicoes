@@ -2,11 +2,11 @@
 
 use std::{path::PathBuf, thread};
 
-use super::{
-    estimar_ram::{RAM_POR_BYTE_EFD, RAM_POR_BYTE_EFD_COM_XLSX, estimar_ram},
-    medir_ram::{FRACAO_MAX_RAM_DISPONIVEL, formatar_bytes, orcamento_utilizavel, ram_do_sistema},
+use super::estimar_ram::{RAM_POR_BYTE_EFD, RAM_POR_BYTE_EFD_COM_XLSX, estimar_ram};
+use crate::{
+    AppConfig, EFDError, EFDResult,
+    comum::medir_ram::{FRACAO_MAX_RAM_DISPONIVEL, formatar_bytes, limitar_ram, ram_do_sistema},
 };
-use crate::{AppConfig, EFDError, EFDResult};
 
 /// Teto da retenção por byte ponderado no modo padrão. A RAM residente medida
 /// inclui o que o alocador ainda não devolveu; com os documentos de 8 meses
@@ -27,6 +27,11 @@ pub struct PlanejamentoParalelo {
     /// Teto da RAM que cada arquivo analisado mantém, por byte ponderado
     /// (zero quando nada é mantido: `--stream` e `--keys`).
     pub retido_maximo: u64,
+}
+
+/// Limite máximo utilizável de RAM em bytes: 90% da RAM disponível.
+pub(crate) fn orcamento_utilizavel(config: &AppConfig) -> u64 {
+    limitar_ram(config.max_ram_bytes)
 }
 
 /// Decide o nº de threads do pool Rayon e o teto de arquivos simultâneos.

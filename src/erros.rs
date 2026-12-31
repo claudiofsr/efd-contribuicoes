@@ -1,3 +1,5 @@
+//! Erros do programa, com o local de origem.
+
 use glob::PatternError;
 use rust_decimal::Error as DecimalError;
 use rust_xlsxwriter::XlsxError;

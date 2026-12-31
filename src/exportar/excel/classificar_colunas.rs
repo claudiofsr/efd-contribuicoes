@@ -1,3 +1,5 @@
+//! Classifica as colunas pelo nome para escolher o formato.
+
 use regex::RegexSet;
 use std::sync::LazyLock;
 

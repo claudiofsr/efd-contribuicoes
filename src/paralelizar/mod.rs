@@ -4,10 +4,9 @@
 mod admitir_analise;
 mod agendar;
 mod estimar_ram;
-mod medir_ram;
 mod planejar;
 
-pub(crate) use self::{agendar::*, medir_ram::*, planejar::*};
+pub(crate) use self::{agendar::*, planejar::*};
 
 #[cfg(test)]
 #[path = "../tests/paralelizar_tests.rs"]

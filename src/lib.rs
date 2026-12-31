@@ -1,3 +1,5 @@
+//! Biblioteca do analisador de arquivos da EFD Contribuições.
+
 // As etapas, na ordem em que os dados passam por elas.
 mod configurar;
 mod consolidar;
@@ -29,3 +31,7 @@ pub const DECIMAL_ALIQ: usize = 4;
 pub const NEWLINE_BYTE: u8 = b'\n';
 pub const DATE_FORMAT: &str = "%d/%m/%Y %H:%M:%S";
 pub const BUFFER_CAPACITY: usize = 8 * 1024 * 1024; // 8MB
+
+#[cfg(test)]
+#[path = "tests/lib_arquitetura_tests.rs"]
+mod lib_arquitetura_tests;

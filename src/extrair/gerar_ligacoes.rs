@@ -1,98 +1,4 @@
-// ============================================================================
-// Macros de Auxílio
-// ============================================================================
-
-/// Macro para implementar a SpedRecordTrait em cada registro.
-///
-/// Esta macro vincula os campos internos da struct (nivel, bloco, registro, line_number)
-/// aos métodos do trait e fornece a implementação de as_any, necessária para o
-/// funcionamento do downcast no SpedFile.
-#[macro_export]
-macro_rules! impl_reg_methods {
-    ($struct_name:ident) => {
-        impl $crate::SpedRecordTrait for $struct_name {
-            #[inline]
-            fn nivel(&self) -> u16 {
-                self.nivel
-            }
-
-            #[inline]
-            fn line_number(&self) -> usize {
-                self.line_number
-            }
-
-            #[inline]
-            fn registro_name(&self) -> &str {
-                &self.registro
-            }
-
-            #[inline]
-            fn bloco(&self) -> char {
-                self.bloco
-            }
-
-            // Estas implementações permitem que o SpedRecord (Enum)
-            // converta a referência de volta para a struct concreta.
-            #[inline]
-            fn as_any(&self) -> &dyn std::any::Any {
-                self
-            }
-
-            #[inline]
-            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-                self
-            }
-        }
-    };
-}
-
-// ============================================================================
-// Macro de Despacho (Evita repetição de SpedRecord::BlocoX(BlocoX::R...))
-// ============================================================================
-
-/// Macro principal de despacho.
-#[macro_export]
-macro_rules! dispatch_sped_parsers {
-    (
-        $reg_id:expr, $path:expr, $line:expr, $fields:expr,
-        simple => [ $( ($name:literal, $bloco:ident, $registro:ident, $struct:ident) ),* $(,)? ],
-        conditional => [ $( ($reg_name:literal, $bloco_name:ident, $cond:expr, $reg_old:ident, $struct_old:ident, $reg_new:ident, $struct_new:ident) ),* $(,)? ]
-    ) => {
-        match $reg_id {
-            $(
-                $name => {
-                    let parsed = <$struct as $crate::SpedParser>::parse_reg($path, $line, $fields)?;
-                    Ok(Some($crate::SpedRecord::$bloco(Box::new($bloco::$registro(parsed.into())))))
-                },
-            )*
-            $(
-                $reg_name => {
-                    let record = if $cond {
-                        let parsed = <$struct_old as $crate::SpedParser>::parse_reg($path, $line, $fields)?;
-                        $crate::SpedRecord::$bloco_name(Box::new($bloco_name::$reg_old(parsed.into())))
-                    } else {
-                        let parsed = <$struct_new as $crate::SpedParser>::parse_reg($path, $line, $fields)?;
-                        $crate::SpedRecord::$bloco_name(Box::new($bloco_name::$reg_new(parsed.into())))
-                    };
-                    Ok(Some(record))
-                }
-            )*
-            _ => {
-                log::warn!("[{}:Linha {}] Registro '{}' não suportado.", $path.display(), $line, $reg_id);
-                Ok(None)
-            }
-        }
-    };
-}
-
-// ============================================================================
-// SEÇÃO 3: MACROS PARA IMPLEMENTAÇÃO DE TRAITS
-// Redução drástica de boilerplate mapping campos das structs para as Traits.
-// ============================================================================
-
-// A macro impl_dopai! é uma "máquina de escrever código". O objetivo dela é automatizar a implementação da
-// Trait RegistroPai para várias structs diferentes (como RegistroC100, RegistroD100), evitando que você
-// tenha que escrever manualmente <impl RegistroPai for> ... repetidas vezes.
+//! Macros que ligam registros pai e filho e geram as linhas de detalhe.
 
 /// Implementa RegistroPai para mapear campos da Struct para a Trait
 #[macro_export]
@@ -188,11 +94,6 @@ macro_rules! impl_filho {
     // Safety catch
     (@map $other:ident, $v:ident) => { compile_error!(concat!("Chave desconhecida '", stringify!($other), "' em impl_filho!")); };
 }
-
-// ============================================================================
-// SEÇÃO 1: MACROS GLOBAIS DE PROCESSAMENTO
-// Reduzem boilerplate nos processadores de bloco (A, C, D, F, etc.)
-// ============================================================================
 
 /// Captura o CNPJ do estabelecimento atual (Ex: A010, C010, D010).
 /// $rec aqui já é a referência para a struct (ex: &RegistroA010)

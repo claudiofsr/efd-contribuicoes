@@ -1,3 +1,5 @@
+//! Tabelas e códigos da EFD Contribuições.
+
 use std::{
     collections::{HashMap, HashSet},
     fmt,
@@ -9,10 +11,7 @@ use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use serde::{Deserialize, Serialize, Serializer};
 
-use crate::{
-    ALIQ_BASICA_COF, ALIQ_BASICA_PIS, DECIMAL_ALIQ, EFDError, EFDResult, RegistroM500,
-    RegistroM505, ResultExt,
-};
+use crate::{ALIQ_BASICA_COF, ALIQ_BASICA_PIS, DECIMAL_ALIQ, EFDError, EFDResult, ResultExt};
 
 // ============================================================================
 // Tributo: PIS e COFINS
@@ -847,7 +846,7 @@ impl fmt::Display for GrupoDeContas {
 // ============================================================================
 
 /// Tabela de correlação COFINS -> PIS (Lazy Initialization)
-static CORRELACAO_COFINS_PIS: LazyLock<HashMap<Decimal, Decimal>> = LazyLock::new(|| {
+pub static CORRELACAO_COFINS_PIS: LazyLock<HashMap<Decimal, Decimal>> = LazyLock::new(|| {
     // Aliq COFINS --> Aliq PIS/PASEP
     [
         (dec!(0.00), dec!(1.6500)), // Alíquotas Diferenciadas
@@ -869,20 +868,6 @@ static CORRELACAO_COFINS_PIS: LazyLock<HashMap<Decimal, Decimal>> = LazyLock::ne
     .into_iter()
     .collect()
 });
-
-/// Tenta obter a alíquota de PIS baseada na de COFINS usando a tabela estática.
-pub fn obter_pis_da_tabela_estatica(pai: &RegistroM500, filho: &RegistroM505) -> Option<Decimal> {
-    let aliq_cofins = pai.aliq_cofins?;
-    match CORRELACAO_COFINS_PIS.get(&aliq_cofins) {
-        Some(aliq_pis) => Some(*aliq_pis),
-        None => {
-            log::warn!(
-                "tabelas::obter_pis_da_tabela_estatica: sem correlação para aliq_cofins={aliq_cofins}; pai={pai:?}; filho={filho:?}"
-            );
-            None
-        }
-    }
-}
 
 // ============================================================================
 // Código da Natureza da Base de Cálculo dos Créditos

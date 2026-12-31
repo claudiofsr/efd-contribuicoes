@@ -4,8 +4,6 @@ use std::fs;
 
 use sysinfo::System;
 
-use crate::AppConfig;
-
 pub(crate) const KIB: u64 = 1024;
 
 pub(crate) const MIB: u64 = 1024 * KIB;
@@ -62,7 +60,7 @@ pub(crate) fn ram_do_sistema() -> Option<RamDoSistema> {
 
 /// Orçamento bruto de RAM disponível em bytes. Não eleva uma disponibilidade
 /// baixa para 1 GiB: o planejamento posterior deve trabalhar com o limite real.
-pub(super) fn orcamento_bruto(ram: Option<RamDoSistema>) -> u64 {
+pub(crate) fn orcamento_bruto(ram: Option<RamDoSistema>) -> u64 {
     ram.map_or(RAM_SEM_DETECCAO, |memoria| {
         memoria.disponivel.min(memoria.total)
     })
@@ -83,13 +81,8 @@ pub(crate) fn orcamento_de_ram() -> u64 {
     }
 }
 
-/// Limite máximo utilizável de RAM em bytes: 90% da RAM disponível.
-pub(crate) fn orcamento_utilizavel(config: &AppConfig) -> u64 {
-    limitar_ram(config.max_ram_bytes)
-}
-
 /// Teto de 90% aplicado a um orçamento de RAM em bytes.
-pub(super) fn limitar_ram(bytes: u64) -> u64 {
+pub(crate) fn limitar_ram(bytes: u64) -> u64 {
     (bytes as f64 * FRACAO_MAX_RAM_DISPONIVEL).floor() as u64
 }
 
@@ -111,13 +104,13 @@ pub(crate) fn sob_pressao_ram() -> bool {
 
 /// RAM do processo, em bytes.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct RamDoProcesso {
-    pub(super) atual: u64,
-    pub(super) pico: u64,
+pub(crate) struct RamDoProcesso {
+    pub(crate) atual: u64,
+    pub(crate) pico: u64,
 }
 
 /// Lê `VmRSS` e `VmHWM` (somente Linux; `None` mantém o fator fixo).
-pub(super) fn ram_do_processo() -> Option<RamDoProcesso> {
+pub(crate) fn ram_do_processo() -> Option<RamDoProcesso> {
     let status = fs::read_to_string("/proc/self/status").ok()?;
     let campo = |nome: &str| {
         let linha = status.lines().find_map(|l| l.strip_prefix(nome))?;

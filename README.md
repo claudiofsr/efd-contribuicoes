@@ -212,15 +212,18 @@ efd-contribuicoes/
     │                            # As etapas, na ordem em que os dados passam:
     ├── configurar/              # 1. O que fazer
     │   ├── ler_argumentos.rs    #    Linha de comando (`clap`) e `--exemplos`
+    │   ├── escolher_memoria.rs  #    Estratégias de memória do Excel
     │   └── montar_configuracao.rs #  `AppConfig`: busca de arquivos, intervalo e opções
     ├── ler/                     # 2. Do arquivo EFD aos registros
-    │   ├── ler_arquivo.rs       #    Leitura paralela em blocos e análise de 1 EFD
+    │   ├── ler_arquivo.rs       #    Leitura paralela em blocos de linhas
     │   ├── interpretar_linha.rs #    Cada linha vira o seu registro
+    │   ├── gerar_registros.rs   #    Macros que implementam e despacham os registros
     │   ├── registro_sped.rs     #    `SpedFile`, `SpedRecord` e enums dos blocos
     │   └── blocos/              #    Registros dos blocos 0 a 9
     ├── extrair/                 # 3. Dos registros às linhas de detalhe
     │   ├── montar_contexto.rs   #    Tabelas do bloco 0
     │   ├── ligar_registros.rs   #    Registro pai e filho (C100 → C170, …)
+    │   ├── gerar_ligacoes.rs    #    Macros das ligações
     │   ├── percorrer_blocos.rs  #    Percorre cada bloco
     │   ├── montar_documento.rs  #    Constrói um `DocsFiscais`
     │   ├── correlacionar_pis_cofins.rs # Alíquotas de PIS e COFINS
@@ -234,18 +237,20 @@ efd-contribuicoes/
     │   └── montar_relatorio.rs  #    Texto por arquivo e global
     ├── exportar/                # 5. Arquivos de saída
     │   ├── gravar_csv.rs
+    │   ├── montar_registro_csv.rs # Campos CSV de um `DocsFiscais`
     │   └── excel/               #    `montar_abas`, `gravar_planilha`, `formatar_celulas`,
     │                            #    `ajustar_larguras`, `classificar_colunas`,
-    │                            #    `escolher_memoria`, `impedir_transbordamento`
+    │                            #    `impedir_transbordamento`, `escrever_documento`,
+    │                            #    `formatar_consolidacoes`
     ├── executar/                # Coordena as etapas
+    │   ├── analisar_arquivo.rs  #    Lê e extrai um arquivo EFD
     │   ├── processar_em_memoria.rs # Modo padrão
     │   ├── processar_em_fluxo/  #    `--stream`: `analisar_arquivos`, `guardar_temporarios`,
     │   │                        #    `gravar_saidas`
     │   └── extrair_chaves.rs    #    `--keys`
     │                            # Apoio às etapas:
-    ├── paralelizar/             # `medir_ram`, `estimar_ram`, `planejar`,
-    │                            # `admitir_analise`, `agendar`
-    ├── comum/                   # `converter_campos`, `operar_valores`, `macros`
+    ├── paralelizar/             # `estimar_ram`, `planejar`, `admitir_analise`, `agendar`
+    ├── comum/                   # `converter_campos`, `operar_valores`, `medir_ram`
     ├── fiscal/                  # Tipos-valor e tabelas: `Cnpj`, `Cpf`, `Chave`, `Ncm`,
     │                            # `Cfop`, `ModeloDoc`, `consultar_tabelas`
     ├── erros.rs                 # `EFDError` e `EFDResult`

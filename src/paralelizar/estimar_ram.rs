@@ -6,7 +6,7 @@ use std::{
     path::Path,
 };
 
-use super::medir_ram::MIB;
+use crate::comum::medir_ram::MIB;
 
 /// Pico de RAM por byte de EFD, medido em arquivos fictícios (registros C, D, F e M).
 pub(super) const RAM_POR_BYTE_EFD: u64 = 24;

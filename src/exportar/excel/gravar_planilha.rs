@@ -19,10 +19,11 @@ use serde::{Deserialize, Serialize};
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 use super::{
-    AllData, ColumnFormat, ExcelExtension, ExcelMemoryMode, FONT_SIZE, FormatKey, FormatRegistry,
-    HEADER_FONT_SIZE, MAX_NUMBER_OF_ROWS, RowGuard, RowStyle, SheetType, auto_fit, get_format_key,
-    get_properties, medir_larguras, validar_num_colunas,
+    AllData, ColumnFormat, ExcelExtension, FONT_SIZE, FormatKey, FormatRegistry, HEADER_FONT_SIZE,
+    MAX_NUMBER_OF_ROWS, RowGuard, RowStyle, SheetType, auto_fit, get_format_key, get_properties,
+    medir_larguras, validar_num_colunas,
 };
+use crate::ExcelMemoryMode;
 use crate::{
     AnaliseDosCreditos, BUFFER_CAPACITY, ConsolidacaoCST, DocsFiscais, EFDError, EFDResult,
     ResultExt,

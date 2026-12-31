@@ -3,6 +3,7 @@
 mod converter_apuracao;
 mod correlacionar_pis_cofins;
 mod documento_fiscal;
+mod gerar_ligacoes;
 mod ligar_registros;
 mod montar_contexto;
 mod montar_documento;

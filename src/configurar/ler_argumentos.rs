@@ -1,3 +1,5 @@
+//! Argumentos da linha de comando e exemplos de uso.
+
 use clap::{
     ArgAction, CommandFactory, Parser,
     builder::styling::{AnsiColor, Color, Style},

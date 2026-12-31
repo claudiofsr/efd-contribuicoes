@@ -6,15 +6,15 @@
 
 mod ajustar_larguras;
 mod classificar_colunas;
-mod escolher_memoria;
+mod escrever_documento;
 mod formatar_celulas;
+mod formatar_consolidacoes;
 mod gravar_planilha;
 mod impedir_transbordamento;
 mod montar_abas;
 
 pub use ajustar_larguras::*;
 pub use classificar_colunas::*;
-pub use escolher_memoria::*;
 pub use formatar_celulas::*;
 pub use gravar_planilha::*;
 pub use impedir_transbordamento::*;

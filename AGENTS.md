@@ -133,10 +133,16 @@ reapresentado, por economia e agilidade. Cada `fixnn.py` é idempotente e cirúr
 ## 14. Arquitetura Didática, com Nomes em pt_BR que Indicam a Ação
 
 A árvore de `src/` deve contar o que o programa faz. As etapas seguem o caminho dos
-dados e cada uma só depende das anteriores e do apoio:
+dados e cada uma só usa a própria camada ou as anteriores:
 
-`configurar` → `ler` → `extrair` → `consolidar` → `exportar`, coordenadas por `executar`.
-Apoio: `comum`, `paralelizar`, `fiscal` e `erros.rs`.
+1. base: `comum`, `fiscal` e `erros.rs` (não dependem de etapa alguma);
+2. `configurar`;
+3. `paralelizar`;
+4. `ler` → `extrair` → `consolidar` → `exportar`;
+5. `executar`, que coordena as demais.
+
+`src/tests/lib_arquitetura_tests.rs` verifica esta ordem e o `//!` de cada arquivo
+(`ler/blocos/` dispensa o `//!`).
 
 - Pasta de etapa: verbo no infinitivo (`ler`, `extrair`, `exportar`).
 - Arquivo que faz algo: `verbo_objeto.rs` (`gravar_csv.rs`, `montar_relatorio.rs`).

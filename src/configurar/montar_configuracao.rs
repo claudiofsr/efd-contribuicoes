@@ -1,3 +1,5 @@
+//! Transforma os argumentos em `AppConfig` e busca os arquivos EFD.
+
 use crate::{Arguments, EFDResult};
 use crate::{EFDError, EfdRaise, ExcelMemoryMode};
 use claudiofsr_lib::Colors;
@@ -94,7 +96,7 @@ impl Default for AppConfig {
             print_csv: false,
             stream: false,
             xlsx_mensal: false,
-            max_ram_bytes: crate::paralelizar::orcamento_de_ram(),
+            max_ram_bytes: crate::comum::medir_ram::orcamento_de_ram(),
             jobs: None,
         }
     }
@@ -140,7 +142,7 @@ impl AppConfig {
             print_csv: args.print_csv,
             stream: args.stream,
             xlsx_mensal: args.xlsx_mensal,
-            max_ram_bytes: crate::paralelizar::orcamento_de_ram(),
+            max_ram_bytes: crate::comum::medir_ram::orcamento_de_ram(),
             jobs: args.jobs.map(|n| n.max(1)),
             base_name: BASE_NAME.to_string(),
             output_dir: PathBuf::from(OUTPUT_DIRECTORY),
