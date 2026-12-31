@@ -197,8 +197,8 @@ def render_rust(rows: list[tuple[int, str]], meta: str) -> str:
             "];",
             "",
             "#[cfg(test)]",
-            '#[path = "../tests/ncm_tests.rs"]',
-            "mod ncm_tests;",
+            '#[path = "../testes/fiscal/ncm_testes.rs"]',
+            "mod ncm_testes;",
             "",
         ]
     )

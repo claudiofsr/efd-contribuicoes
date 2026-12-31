@@ -704,5 +704,5 @@ impl<S: SerializeStruct> SerializeStruct for GuardStruct<'_, S> {
 }
 
 #[cfg(test)]
-#[path = "../../tests/impedir_transbordamento_tests.rs"]
-mod impedir_transbordamento_tests;
+#[path = "../../testes/exportar/excel/impedir_transbordamento_testes.rs"]
+mod impedir_transbordamento_testes;

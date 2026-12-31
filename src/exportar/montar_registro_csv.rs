@@ -139,9 +139,9 @@ impl DocsFiscais {
 }
 
 #[cfg(test)]
-#[path = "../tests/montar_registro_csv_seguro_tests.rs"]
-mod montar_registro_csv_seguro_tests;
+#[path = "../testes/exportar/montar_registro_csv_seguro_testes.rs"]
+mod montar_registro_csv_seguro_testes;
 
 #[cfg(test)]
-#[path = "../tests/montar_registro_csv_literal_tests.rs"]
-mod montar_registro_csv_literal_tests;
+#[path = "../testes/exportar/montar_registro_csv_literal_testes.rs"]
+mod montar_registro_csv_literal_testes;

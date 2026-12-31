@@ -45,6 +45,8 @@ efd-contribuicoes -r 1 12 -pn     # gera somente CSV
 efd-contribuicoes -r 1 12 -o      # detalhes somente das operações de crédito
 ```
 
+Os números são ilustrativos: use os que `-f` mostrar.
+
 São localizados, inclusive em subdiretórios, os arquivos no padrão `PISCOFINS_<dígitos…>_<dígitos…>.txt`: cada um dos dois trechos após `_` deve começar com ao menos dois dígitos. A busca não diferencia maiúsculas de minúsculas.
 
 ## Opções
@@ -61,6 +63,7 @@ São localizados, inclusive em subdiretórios, os arquivos no padrão `PISCOFINS
 | `-m`, `--memory-mode MODO`      | Modo de memória do Excel: `low-memory` (padrão), `constant-memory` ou `in-memory`                                       |
 | `-j`, `--jobs N`                | Limita os arquivos analisados em paralelo (não limita as threads)                                                       |
 | `-s`, `--stream`                | Ativa o modo streaming                                                                                                  |
+| `--tmp-dir DIR`                 | Diretório dos arquivos temporários do Excel                                                                             |
 | `--xlsx-mensal`                 | Gera um Excel completo por arquivo (requer `-s`)                                                                        |
 | `-k`, `--keys`                  | Extrai somente as chaves de acesso (requer `-r`)                                                                        |
 | `-y`, `--keys-lines [N]`        | Divide as chaves por tipo, com até N linhas por arquivo (padrão: 999; requer `-k`)                                      |
@@ -135,10 +138,10 @@ efd-contribuicoes -dr 1 12 -j 4
 - Os dois dígitos verificadores (módulo 11) são conferidos em CNPJs numéricos e alfanuméricos.
 
 A validação é aplicada ao CNPJ do Registro 0000. Exemplo: `12.ABC.345/01DE-35`.
-Os testes estão em `src/tests/cnpj_tests.rs`:
+Os testes estão em `src/testes/fiscal/cnpj_testes.rs`:
 
 ```console
-cargo test cnpj_tests
+cargo test cnpj_testes
 ```
 
 ## Autocompletar
@@ -175,8 +178,8 @@ Os scripts de manutenção e geração ficam centralizados em [`scripts/`](scrip
 | `./scripts/atualizar_ncm.py`      | Baixa a NCM oficial do Portal Único Siscomex/RFB (ou lê `--json`) e gera `src/fiscal/ncm.rs` com `struct Ncm`, formatação `NNNN.NN.NN` e busca binária `O(log N)` sem alocação       |
 | `./scripts/comparar_xlsx.py`      | Compara duas planilhas (ou pastas) XLSX, desconsiderando os metadados (`docProps/`)                                                                                                  |
 | `./scripts/update_completions.sh` | Gera e instala scripts de autocompletar para Zsh, Bash, Fish, Elvish e PowerShell                                                                                                    |
-| `./scripts/benchmark.py`          | Executa benchmarks comparativos de desempenho e memória                                                                                                                              |
 | `./scripts/auditar.py`            | Utilitário auxiliar de auditoria dos relatórios gerados                                                                                                                              |
+| `./scripts/nomes-mais-frequentes.py` | Audita os nomes de participantes do CSV contra o registro 0150 das EFD                                                                                                           |
 | `./scripts/git-cleanup.sh`        | Limpeza e manutenção local do repositório Git                                                                                                                                        |
 
 Exemplo de atualização das tabelas fiscais oficiais:
@@ -195,17 +198,19 @@ efd-contribuicoes/
 ├── AGENTS.md                    # Diretrizes de sigilo, fidelidade e testes
 ├── README.md                    # Documentação de uso e arquitetura
 ├── scripts/                     # Scripts de manutenção e geração de tabelas oficiais
-│   ├── Tabela_CFOP.xlsx         # Fonte da verdade oficial de CFOP (NF-e IT 2023.002)
+│   ├── Tabela_CFOP.xlsx         # Planilha oficial de CFOP (IT 2023.002): não versionada, baixe antes
 │   ├── atualizar_cfop.py        # Gera `src/fiscal/cfop.rs` a partir do XLSX oficial
 │   ├── atualizar_ncm.py         # Gera `src/fiscal/ncm.rs` via API Siscomex/RFB
 │   ├── auditar.py               # Auditoria auxiliar de saídas
 │   ├── comparar_xlsx.py         # Compara planilhas, ignorando os metadados
-│   ├── benchmark.py             # Benchmark unificado e validação de CSV
+│   ├── nomes-mais-frequentes.py # Audita os nomes de participantes do CSV
 │   ├── git-cleanup.sh           # Limpeza auxiliar do repositório Git
 │   └── update_completions.sh    # Geração/instalação de autocompletar para shells
 ├── examples/
 │   ├── run.rs                   # Exemplo executável de uso da biblioteca
+│   ├── substituir_informacoes_confidenciais_da_sped_efd.py # Anonimiza uma EFD
 │   └── efd_data_random          # Massa fictícia para testes integrados
+├── benches/                     # Medições de desempenho (`cargo bench`)
 └── src/
     ├── main.rs                  # Ponto de entrada CLI e configuração de log
     ├── lib.rs                   # Fachada pública da biblioteca
@@ -254,7 +259,10 @@ efd-contribuicoes/
     ├── fiscal/                  # Tipos-valor e tabelas: `Cnpj`, `Cpf`, `Chave`, `Ncm`,
     │                            # `Cfop`, `ModeloDoc`, `consultar_tabelas`
     ├── erros.rs                 # `EFDError` e `EFDResult`
-    └── tests/                   # `<arquivo>[_tema]_tests.rs`, ligados por `#[path]`
+    └── testes/                  # Mesmas pastas de `src/`: `<arquivo>[_tema]_testes.rs`
+        ├── lib_arquitetura_testes.rs # Ordem das etapas, `//!` e lugar dos testes
+        ├── configurar/  ler/  extrair/  consolidar/  exportar/  executar/
+        └── comum/  fiscal/  paralelizar/
 ```
 
 ## Desenvolvimento
@@ -267,6 +275,9 @@ cargo bench
 cargo doc --open
 cargo run --example run examples/efd_data_random   # exemplo com dados fictícios
 ```
+
+Cada teste fica em `src/testes/`, na mesma pasta do arquivo testado, e é ligado a ele por `#[path]`.
+Para rodar só os de uma etapa: `cargo test extrair::`.
 
 Para conferir se duas execuções geraram a mesma planilha, mesmo com datas de criação diferentes:
 

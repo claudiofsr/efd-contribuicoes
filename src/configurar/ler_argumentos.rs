@@ -46,6 +46,8 @@ Fluxo recomendado:
   2) Analise um intervalo (`-r`), aplicando filtros (`-e`, `-o`, `-t`) se necessário.
   3) Para dezenas/centenas de arquivos grandes, ative `--stream` (`-s`) e/ou `--keys` (`-k`).
 
+Os números dos exemplos são ilustrativos: use os que `-f` mostrar.
+
 1) Descoberta e listagem dos arquivos SPED encontrados (`-f`):
    # Lista e numera os arquivos `PISCOFINS_*.txt` (inclusive em subdiretórios):
    efd-contribuicoes -f
@@ -105,6 +107,9 @@ Fluxo recomendado:
 
    # Analisa no máximo 4 arquivos em paralelo, com log de depuração:
    efd-contribuicoes -dr 1 12 -j 4
+
+   # Põe os temporários do Excel em outro disco (a pasta é criada se não existir):
+   efd-contribuicoes -sr 1 12 --tmp-dir temporarios
 
 7) Autocompletar de shell (`-g`, `./scripts/update_completions.sh`):
    # Imprime o script de completions para Zsh (ou instale via `./scripts/update_completions.sh --install`):
@@ -432,11 +437,9 @@ impl Arguments {
 }
 
 #[cfg(test)]
-#[path = "../tests/ler_argumentos_cli_tests.rs"]
-mod ler_argumentos_cli_tests;
+#[path = "../testes/configurar/ler_argumentos_cli_testes.rs"]
+mod ler_argumentos_cli_testes;
 
-/// Run tests with:
-/// cargo test -- --show-output args_tests
 #[cfg(test)]
-#[path = "../tests/ler_argumentos_tests.rs"]
-mod ler_argumentos_tests;
+#[path = "../testes/configurar/ler_argumentos_testes.rs"]
+mod ler_argumentos_testes;

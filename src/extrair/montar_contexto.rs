@@ -71,7 +71,7 @@ pub struct SpedContext {
 impl SpedContext {
     /// Extrair dados do Bloco 0 na construção do contexto e depois descartá-lo.
     ///
-    /// Recebe Vec<Bloco0> por valor para consumir a memória imediatamente
+    /// Recebe `Vec<Bloco0>` por valor para consumir a memória imediatamente
     pub fn new(bloco_0: Vec<Bloco0>, path: &Path) -> EFDResult<Self> {
         // Configuração de performance: ajuste conforme o hardware (i9 costuma lidar bem com 500-2000)
         // Se o Bloco 0 tiver 100k linhas, criará no máximo 20 tarefas, reduzindo drasticamente os merges.
@@ -314,7 +314,6 @@ impl SpedContext {
     /// Caixa, espaços e pontuação não distinguem nomes; a grafia devolvida é a
     /// do primeiro cadastro (ordem de `COD_PART`).
     ///
-    /// cargo test -- --show-output sped_context
     fn consolidar_nomes_mais_frequentes(
         participantes: &BTreeMap<Arc<str>, Registro0150>,
     ) -> HashMap<CompactString, Arc<str>> {
@@ -416,5 +415,5 @@ impl SpedContext {
 }
 
 #[cfg(test)]
-#[path = "../tests/montar_contexto_tests.rs"]
-mod montar_contexto_tests;
+#[path = "../testes/extrair/montar_contexto_testes.rs"]
+mod montar_contexto_testes;

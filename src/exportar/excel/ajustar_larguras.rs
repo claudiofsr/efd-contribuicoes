@@ -681,9 +681,9 @@ impl Serializer for LarguraCampo {
 }
 
 #[cfg(test)]
-#[path = "../../tests/ajustar_larguras_tests.rs"]
-mod ajustar_larguras_tests;
+#[path = "../../testes/exportar/excel/ajustar_larguras_testes.rs"]
+mod ajustar_larguras_testes;
 
 #[cfg(test)]
-#[path = "../../tests/ajustar_larguras_serde_tests.rs"]
-mod ajustar_larguras_serde_tests;
+#[path = "../../testes/exportar/excel/ajustar_larguras_serde_testes.rs"]
+mod ajustar_larguras_serde_testes;

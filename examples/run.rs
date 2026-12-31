@@ -19,8 +19,6 @@ use rust_decimal_macros::dec;
 use std::{env, io::Write, path::PathBuf};
 
 fn main() -> EFDResult<()> {
-    // cargo test -- --show-output test_executar_programa
-
     let path = env::args()
         .nth(1)
         .expect("supply a single path as the program argument");

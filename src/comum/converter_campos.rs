@@ -77,13 +77,6 @@ where
         .collect()
 }
 
-pub fn verificar_periodo_multiplo<T, U>(resultado: &HashMap<T, U>) -> bool
-where
-    T: Ano + Mes + Cst + CNPJBase,
-{
-    !cnpjs_com_periodo_multiplo(resultado).is_empty()
-}
-
 // --- AllValues --- //
 
 pub(crate) trait AllValues {
@@ -379,7 +372,7 @@ pub trait StringParser {
 
     /// Tenta converter o campo para um tipo estruturado do SPED que implementa [FromEFDField].
     ///
-    /// Diferente do [parse_opt], este método é ruidoso: ele propaga erros detalhados
+    /// Diferente do `parse_opt`, este método é ruidoso: ele propaga erros detalhados
     /// contendo o nome do arquivo, a linha e o nome do campo se a validação falhar.
     fn to_efd_field<U: FromEFDField>(
         &self,
@@ -570,7 +563,7 @@ pub trait SpedRecordTrait: Debug + Any + Send + Sync {
     fn as_any_mut(&mut self) -> &mut dyn Any;
 }
 
-/// Implementação de Encaminhamento (Forwarding) para Option<T>.
+/// Implementação de Encaminhamento (Forwarding) para `Option<T>`.
 ///
 /// Esta implementação permite que métodos de interface sejam chamados diretamente
 /// em um `Option<Registro>`, facilitando o uso em macros de extração onde
@@ -977,16 +970,6 @@ impl<T> EfdRaise<T> for EFDError {
     }
 }
 
-//----------------------------------------------------------------------------//
-//                                   Tests                                    //
-//----------------------------------------------------------------------------//
-//
-// cargo test -- --help
-// cargo test -- --nocapture
-// cargo test -- --show-output
-
-/// Run tests with:
-/// cargo test -- --show-output traits_tests
 #[cfg(test)]
-#[path = "../tests/converter_campos_tests.rs"]
-mod converter_campos_tests;
+#[path = "../testes/comum/converter_campos_testes.rs"]
+mod converter_campos_testes;

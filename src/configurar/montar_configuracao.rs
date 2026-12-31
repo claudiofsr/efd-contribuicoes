@@ -340,5 +340,5 @@ impl AppConfig {
 }
 
 #[cfg(test)]
-#[path = "../tests/montar_configuracao_tests.rs"]
-mod montar_configuracao_tests;
+#[path = "../testes/configurar/montar_configuracao_testes.rs"]
+mod montar_configuracao_testes;

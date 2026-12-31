@@ -8,7 +8,7 @@ use std::{fmt, str::FromStr};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Chave, EFDError};
+use crate::EFDError;
 
 /// Modelo oficial de documento fiscal eletrônico ou convencional (Tabela 4.1.1 SPED / DF-e).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -182,11 +182,6 @@ impl ModeloDoc {
         let bytes = [b0.to_ascii_uppercase(), b1.to_ascii_uppercase()];
         let code = std::str::from_utf8(&bytes).unwrap_or("00");
         Self::from_normalized_code(code)
-    }
-
-    /// Extrai o [`ModeloDoc`] de uma chave de acesso de 44 caracteres via [`Chave`].
-    pub fn from_chave(chave: &str) -> Option<Self> {
-        Chave::from_raw(chave.trim()).map(|c| c.modelo())
     }
 
     /// Código canônico de 2 caracteres do modelo.
@@ -409,5 +404,5 @@ impl fmt::Display for ModeloDoc {
 }
 
 #[cfg(test)]
-#[path = "../tests/modelo_doc_tests.rs"]
-mod modelo_doc_tests;
+#[path = "../testes/fiscal/modelo_doc_testes.rs"]
+mod modelo_doc_testes;

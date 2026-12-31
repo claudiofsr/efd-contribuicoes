@@ -170,13 +170,6 @@ impl Chave {
         &self.as_str()[20..22]
     }
 
-    /// Versão falível tipada de [`Self::modelo`].
-    #[inline]
-    pub fn try_modelo(&self) -> EFDResult<ModeloDoc> {
-        let code = self.modelo_str();
-        ModeloDoc::from_code(code).ok_or_else(|| EFDError::InvalidModel(code.to_string()))
-    }
-
     /// Modelo tipado do documento fiscal.
     #[inline]
     pub fn modelo(&self) -> ModeloDoc {
@@ -216,31 +209,6 @@ impl Chave {
     #[inline]
     pub fn is_nfe(&self) -> bool {
         self.modelo() == ModeloDoc::Nfe55
-    }
-
-    #[inline]
-    pub fn is_nfce(&self) -> bool {
-        self.modelo() == ModeloDoc::Nfce65
-    }
-
-    #[inline]
-    pub fn is_cte(&self) -> bool {
-        self.modelo() == ModeloDoc::Cte57
-    }
-
-    #[inline]
-    pub fn is_gtve(&self) -> bool {
-        self.modelo() == ModeloDoc::Gtve64
-    }
-
-    #[inline]
-    pub fn is_cte_os(&self) -> bool {
-        self.modelo() == ModeloDoc::CteOs67
-    }
-
-    #[inline]
-    pub fn is_mdfe(&self) -> bool {
-        self.modelo() == ModeloDoc::Mdfe58
     }
 
     /// Dígito verificador (Módulo 11, ASCII - 48) correto.
@@ -416,5 +384,5 @@ pub fn contem_chave(s: &str, filtro: &HashSet<Chave>) -> bool {
 }
 
 #[cfg(test)]
-#[path = "../tests/chave_tests.rs"]
-mod chave_tests;
+#[path = "../testes/fiscal/chave_testes.rs"]
+mod chave_testes;

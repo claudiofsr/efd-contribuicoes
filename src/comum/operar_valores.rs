@@ -60,7 +60,7 @@ pub fn somar_opt(a: Option<Decimal>, b: Option<Decimal>) -> Option<Decimal> {
 
 /// Helper para exibir Decimal formatado em tabelas (ausente: texto vazio)
 ///
-/// Ver em traits.rs fn despise_small_values
+/// Ver `Despise::despise_small_values`, em `converter_campos`.
 pub fn display_decimal<T: DecimalExt>(valor: &T) -> String {
     valor.to_formatted_string(DECIMAL_VALOR)
 }
@@ -109,18 +109,6 @@ where
             }
             acc
         })
-}
-
-/// Realizar somas trimestrais em paralelo de forma genérica.
-///
-/// Funciona tanto para ConsolidacaoCST quanto para AnaliseDosCreditos
-pub fn realizar_somas_trimestrais<K, V>(mapa_original: &mut HashMap<K, V>)
-where
-    // Send/Sync necessários para Rayon
-    K: Mes + Eq + Hash + Clone + Send + Sync, // K = Chaves
-    V: Clone + AddAssign + Send + Sync,       // V = Valores
-{
-    somar_trimestres_com_filtro(mapa_original, |_| true);
 }
 
 /// Realiza somas trimestrais apenas para os `cnpj_base` presentes em `cnpjs`.
@@ -204,9 +192,5 @@ pub fn setup_logging() {
 }
 
 #[cfg(test)]
-#[path = "../tests/preservacao_zero_tests.rs"]
-mod preservacao_zero_tests;
-
-#[cfg(test)]
-#[path = "../tests/celulas_ausentes_tests.rs"]
-mod celulas_ausentes_tests;
+#[path = "../testes/comum/operar_valores_preservacao_zero_testes.rs"]
+mod operar_valores_preservacao_zero_testes;

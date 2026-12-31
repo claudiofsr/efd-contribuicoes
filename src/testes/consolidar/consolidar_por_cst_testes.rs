@@ -1,14 +1,9 @@
 use rust_decimal_macros::dec;
 
-// cargo test -- --help
-// cargo test -- --nocapture
-// cargo test -- --show-output
 use super::*;
 
 #[test]
 fn operacoes_com_vetores() {
-    // cargo test -- --show-output operacoes_com_vetores
-
     let mut vec_a = vec![1, 3, 5];
     println!("vec_a: {vec_a:?}");
 

@@ -35,7 +35,6 @@ const SPED_EFD: &str = "\
     ";
 
 #[test]
-/// cargo test -- --show-output test_analyze_one_sped_file
 fn test_analyze_one_sped_file() -> EFDResult<()> {
     setup_logging(); // Initialize logger for this test
 

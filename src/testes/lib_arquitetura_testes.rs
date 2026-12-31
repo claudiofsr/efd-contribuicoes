@@ -1,4 +1,5 @@
-//! Regra 14 do AGENTS.md: a direção das dependências e o `//!` de cada arquivo.
+//! Regra 14 do AGENTS.md: a direção das dependências, o `//!` de cada arquivo e
+//! o lugar e o nome dos testes.
 
 use std::{
     collections::{BTreeSet, HashMap},
@@ -7,6 +8,9 @@ use std::{
 };
 
 use regex::Regex;
+
+/// Pasta dos testes, fora das camadas.
+const TESTES: &str = "testes";
 
 /// Camada de cada pasta (ou arquivo) de `src/`: só se usa a própria ou uma anterior.
 const CAMADAS: [(&str, u8); 10] = [
@@ -28,10 +32,14 @@ struct Fonte {
     texto: String,
 }
 
+fn src() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
+}
+
 fn listar(dir: &Path, arquivos: &mut Vec<PathBuf>) -> std::io::Result<()> {
     for entrada in fs::read_dir(dir)? {
         let caminho = entrada?.path();
-        if caminho.is_dir() && !caminho.ends_with("tests") {
+        if caminho.is_dir() {
             listar(&caminho, arquivos)?;
         } else if caminho.extension().is_some_and(|e| e == "rs") {
             arquivos.push(caminho);
@@ -41,12 +49,13 @@ fn listar(dir: &Path, arquivos: &mut Vec<PathBuf>) -> std::io::Result<()> {
 }
 
 fn fontes() -> Result<Vec<Fonte>, Box<dyn std::error::Error>> {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let src = src();
     let mut arquivos = Vec::new();
     listar(&src, &mut arquivos)?;
 
     arquivos
         .into_iter()
+        .filter(|caminho| !caminho.starts_with(src.join(TESTES)))
         .map(|caminho| {
             let relativo = caminho.strip_prefix(&src)?.to_string_lossy().into_owned();
             let pasta = relativo.split(['/', '\\', '.']).next().unwrap_or_default();
@@ -120,5 +129,49 @@ fn cada_arquivo_diz_o_que_faz() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
 
     assert!(sem_descricao.is_empty(), "sem `//!`: {sem_descricao:#?}");
+    Ok(())
+}
+
+/// `src/<pasta>/<arquivo>.rs` é testado em `src/testes/<pasta>/<arquivo>[_tema]_testes.rs`
+/// (o `mod.rs` usa o nome da pasta). Arquivo de teste sem `#[path]` nunca roda.
+#[test]
+fn cada_teste_fica_no_lugar_do_que_testa() -> Result<(), Box<dyn std::error::Error>> {
+    let src = src();
+    let ligacao = Regex::new(r#"(?m)^#\[path = "([^"]+)"\]"#)?;
+    let mut ligados = BTreeSet::new();
+    let mut fora_do_lugar = Vec::new();
+
+    for fonte in fontes()? {
+        let caminho = src.join(&fonte.nome);
+        let pasta = caminho.parent().ok_or("arquivo sem pasta")?;
+        let esperada = src.join(TESTES).join(pasta.strip_prefix(&src)?);
+        let arquivo = match caminho.file_stem() {
+            Some(nome) if nome == "mod" => pasta.file_name(),
+            nome => nome,
+        };
+        let prefixo = arquivo.ok_or("arquivo sem nome")?.to_string_lossy();
+
+        for (_, [relativo]) in ligacao.captures_iter(&fonte.texto).map(|c| c.extract()) {
+            let teste = pasta.join(relativo).canonicalize()?;
+            let nome = teste.file_name().unwrap_or_default().to_string_lossy();
+            if teste.parent() != Some(esperada.canonicalize()?.as_path())
+                || !nome.starts_with(prefixo.as_ref())
+                || !nome.ends_with("_testes.rs")
+            {
+                fora_do_lugar.push(format!("{} -> {relativo}", fonte.nome));
+            }
+            ligados.insert(teste);
+        }
+    }
+
+    let mut testes = Vec::new();
+    listar(&src.join(TESTES), &mut testes)?;
+    for teste in testes {
+        if !ligados.contains(&teste.canonicalize()?) {
+            fora_do_lugar.push(format!("sem `#[path]`: {}", teste.display()));
+        }
+    }
+
+    assert!(fora_do_lugar.is_empty(), "{fora_do_lugar:#?}");
     Ok(())
 }

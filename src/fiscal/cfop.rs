@@ -2397,5 +2397,5 @@ pub(crate) static CFOP_TABLE: &[(u16, &str)] = &[
 ];
 
 #[cfg(test)]
-#[path = "../tests/cfop_tests.rs"]
-mod cfop_tests;
+#[path = "../testes/fiscal/cfop_testes.rs"]
+mod cfop_testes;

@@ -17,5 +17,5 @@ pub fn modulo11(base: &[u8], pesos: impl IntoIterator<Item = u32>) -> u32 {
 }
 
 #[cfg(test)]
-#[path = "../tests/dv_tests.rs"]
-mod dv_tests;
+#[path = "../testes/fiscal/dv_testes.rs"]
+mod dv_testes;

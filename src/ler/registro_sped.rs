@@ -213,7 +213,6 @@ macro_rules! define_sped_record {
                 match self { $( Self::$bloco(reg) => println!("{reg:#?}"), )* }
             }
 
-
         }
     };
 }
@@ -428,14 +427,8 @@ impl SpedFile {
     pub fn get_bloco_m(&self) -> &[BlocoM] {
         &self.bloco_m
     }
-    pub fn get_bloco_p(&self) -> &[BlocoP] {
-        &self.bloco_p
-    }
     pub fn get_bloco_1(&self) -> &[Bloco1] {
         &self.bloco_1
-    }
-    pub fn get_bloco_9(&self) -> &[Bloco9] {
-        &self.bloco_9
     }
 
     /// Une outro SpedFile a este de forma ultra-eficiente.
@@ -559,9 +552,11 @@ impl SpedFile {
     /// Realiza a busca diretamente no bloco correto para máxima performance.
     ///
     /// Exemplo de uso:
+    /// ```ignore
     /// if let Some(reg) = sped_file.obter_registro_mut::<Registro0000>("0000") {
     ///     reg.nome = Some(Arc::from("NOVO NOME"));
     /// }
+    /// ```
     pub fn obter_registro_mut<T: 'static>(&mut self, nome_reg: &str) -> Option<&mut T> {
         // Identifica o bloco pelo primeiro caractere do nome do registro (ex: 'C' em "C100")
         let bloco_char = nome_reg.chars().next()?;
@@ -598,7 +593,7 @@ impl SpedFile {
     /// Retorna uma lista filtrada de registros específicos em paralelo.
     ///
     /// Esta implementação é O(1) para encontrar o bloco e O(N/CPUs) para filtrar.
-    /// Usa o 'as_any().downcast_ref::<T>()' para converter a referência do Enum
+    /// Usa o `as_any().downcast_ref::<T>()` para converter a referência do Enum
     /// para o tipo concreto solicitado.
     pub fn obter_lista_registros<T: 'static + Sync>(&self, nome_registro: &str) -> Vec<&T> {
         let bloco_char = nome_registro.chars().next().unwrap_or('?');
@@ -690,5 +685,5 @@ impl SpedFile {
 }
 
 #[cfg(test)]
-#[path = "../tests/registro_sped_tests.rs"]
-mod registro_sped_tests;
+#[path = "../testes/ler/registro_sped_testes.rs"]
+mod registro_sped_testes;

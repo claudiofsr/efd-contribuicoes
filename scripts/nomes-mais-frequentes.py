@@ -4,17 +4,17 @@ Audita os nomes de participantes gravados em
 `novo/Info do Contribuinte EFD Contribuicoes.csv` comparando-os com a fonte da
 verdade (arquivos SPED EFD, registro 0150) segundo as regras reais do projeto:
 
-1. Leitura e Parse (`analyze_one.rs`, `parser.rs`, `traits.rs`):
+1. Leitura e Parse (`ler/ler_arquivo.rs`, `ler/interpretar_linha.rs`, `comum/converter_campos.rs`):
    - Quebra de linhas exclusivamente por `b'\\n'` (sem quebrar em `\\r` isolado).
    - Decodificação linha a linha: UTF-8 com fallback para cp1252.
    - Cada campo sofre `strip()` e colapso de múltiplos espaços ASCII (`"  "` -> `" "`).
-2. Consolidação (`sped_context.rs::consolidar_nomes_mais_frequentes`):
+2. Consolidação (`extrair/montar_contexto.rs::consolidar_nomes_mais_frequentes`):
    - Cada 0150 (ordenado por COD_PART) com NOME não vazio após normalização
      (apenas alfanuméricos em maiúsculas) vota no CNPJ completo (14 chars) +
      CNPJ base (8 chars), ou no CPF (11 chars).
    - Vence o mais frequente; em empate, o menor em ordem alfanumérica.
    - A grafia devolvida é a do primeiro COD_PART do grupo vencedor.
-3. Aplicação no documento (`extractor.rs::apply_participant_info`):
+3. Aplicação no documento (`extrair/montar_documento.rs::apply_participant_info`):
    - Registros com COD_PART (`A100->A170`, `C100->C170/C175`, `C395->C396`,
      `C500->C501/C505`, `D100->D101/D105`, `D500->D501/D505`, `F100`):
      usam `0150.nome` quando declarado; só consultam `consolidar_nomes_mais_frequentes`
@@ -37,7 +37,7 @@ from pathlib import Path
 ESPACOS_DUPLOS_RE = re.compile(r" {2,}")
 DIRETORIOS_IGNORADOS = {".git", "target", "novo", ".cargo", "__pycache__"}
 
-# Registros que usam `get_part_override` (`Participante::Documento`) no `extractor.rs`.
+# Registros que usam `get_part_override` (`Participante::Documento`) em `extrair/`.
 REGISTROS_DOC_DIRETO = {"C191", "C195", "F200", "F525"}
 
 EXEMPLOS_USO = """\
@@ -152,7 +152,7 @@ def normalizar_nome(nome: str) -> str:
 
 
 def ler_linhas_sped(caminho: Path) -> list[str]:
-    """Espelha `analyze_one.rs`: quebra apenas em `b'\\n'` e decodifica linha a linha."""
+    """Espelha `ler/ler_arquivo.rs`: quebra apenas em `b'\\n'` e decodifica linha a linha."""
     bruto = caminho.read_bytes()
     linhas_bytes = bruto.split(b"\n")
     if linhas_bytes and linhas_bytes[-1] == b"":

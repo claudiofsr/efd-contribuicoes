@@ -391,5 +391,5 @@ impl AllValues for ConsolidacaoCST {
 }
 
 #[cfg(test)]
-#[path = "../tests/consolidar_por_cst_tests.rs"]
-mod consolidar_por_cst_tests;
+#[path = "../testes/consolidar/consolidar_por_cst_testes.rs"]
+mod consolidar_por_cst_testes;

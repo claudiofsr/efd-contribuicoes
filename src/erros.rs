@@ -386,5 +386,5 @@ pub fn format_error(err: &EFDError) -> String {
 }
 
 #[cfg(test)]
-#[path = "tests/erros_tests.rs"]
-mod erros_tests;
+#[path = "testes/erros_testes.rs"]
+mod erros_testes;

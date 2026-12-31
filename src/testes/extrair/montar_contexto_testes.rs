@@ -208,7 +208,6 @@ fn cpf_diferente_no_digito_nao_herda_o_nome() -> EFDResult<()> {
     Ok(())
 }
 
-/// cargo test -- --show-output sped_context
 #[test]
 fn passo_a_passo_didatico_consolidar_nomes_mais_frequentes() -> EFDResult<()> {
     // 20 entradas COD_PART (15 CNPJs: P01..P15 e 5 CPFs: P16..P20):

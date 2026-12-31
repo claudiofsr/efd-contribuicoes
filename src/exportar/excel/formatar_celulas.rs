@@ -241,5 +241,5 @@ pub fn get_format_key(col_name: &str, sheet_type: SheetType) -> FormatKey {
 }
 
 #[cfg(test)]
-#[path = "../../tests/formatar_celulas_tests.rs"]
-mod formatar_celulas_tests;
+#[path = "../../testes/exportar/excel/formatar_celulas_testes.rs"]
+mod formatar_celulas_testes;

@@ -21,5 +21,5 @@ pub use impedir_transbordamento::*;
 pub use montar_abas::*;
 
 #[cfg(test)]
-#[path = "../../tests/comparar_xlsx_tests.rs"]
-mod comparar_xlsx_tests;
+#[path = "../../testes/exportar/excel/excel_comparar_xlsx_testes.rs"]
+mod excel_comparar_xlsx_testes;

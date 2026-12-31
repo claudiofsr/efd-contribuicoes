@@ -265,5 +265,5 @@ impl<'de> Deserialize<'de> for Cnpj {
 }
 
 #[cfg(test)]
-#[path = "../tests/cnpj_tests.rs"]
-mod cnpj_tests;
+#[path = "../testes/fiscal/cnpj_testes.rs"]
+mod cnpj_testes;

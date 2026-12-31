@@ -37,5 +37,5 @@ impl ExcelMemoryMode {
 }
 
 #[cfg(test)]
-#[path = "../tests/escolher_memoria_tests.rs"]
-mod escolher_memoria_tests;
+#[path = "../testes/configurar/escolher_memoria_testes.rs"]
+mod escolher_memoria_testes;

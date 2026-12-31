@@ -264,7 +264,7 @@ fn ler_data<R: borsh::io::Read>(entrada: &mut R) -> borsh::io::Result<Option<Nai
         .transpose()
 }
 
-/// Helper function to serialize Option<Decimal> as f64 (Excel Number)
+/// Helper function to serialize `Option<Decimal>` as f64 (Excel Number)
 pub fn serialize_option_decimal<S>(
     value: &Option<Decimal>,
     serializer: S,
@@ -445,12 +445,6 @@ impl DocsFiscais {
         base
     }
 
-    /// Verifica se o campo CST está preenchido (se é um Enum válido).
-    pub fn cst_valido(&self) -> bool {
-        // Se foi possível fazer o parse para o Enum, ele é semanticamente válido por definição.
-        self.cst.is_some()
-    }
-
     /// Verifica se o CST é de Crédito (50-56, 60-66).
     pub fn cst_de_credito(&self) -> bool {
         // Usa o as_ref() para não consumir o valor (Copy) e aplica a lógica
@@ -468,10 +462,6 @@ impl DocsFiscais {
 
     pub fn aliquota_de_receita_financeira(&self) -> bool {
         self.aliq_pis == Some(dec!(0.65)) && self.aliq_cofins == Some(dec!(4.00))
-    }
-
-    pub fn aliquota_de_receita_cumulativa(&self) -> bool {
-        self.aliq_pis == Some(dec!(0.65)) && self.aliq_cofins == Some(dec!(3.00))
     }
 
     pub fn cfop_de_venda_de_imobilizado(&self) -> bool {
@@ -516,16 +506,6 @@ impl DocsFiscais {
     }
 }
 
-//----------------------------------------------------------------------------//
-//                                   Tests                                    //
-//----------------------------------------------------------------------------//
-//
-// cargo test -- --help
-// cargo test -- --nocapture
-// cargo test -- --show-output
-
-/// Run tests with:
-/// cargo test -- --show-output docs_fiscais_new_tests
 #[cfg(test)]
-#[path = "../tests/documento_fiscal_tests.rs"]
-mod documento_fiscal_tests;
+#[path = "../testes/extrair/documento_fiscal_testes.rs"]
+mod documento_fiscal_testes;

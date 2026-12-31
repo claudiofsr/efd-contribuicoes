@@ -280,5 +280,5 @@ fn obter_informacoes_de_receita_bruta(
 }
 
 #[cfg(test)]
-#[path = "../tests/segregar_receita_bruta_tests.rs"]
-mod segregar_receita_bruta_tests;
+#[path = "../testes/consolidar/segregar_receita_bruta_testes.rs"]
+mod segregar_receita_bruta_testes;

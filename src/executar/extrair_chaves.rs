@@ -331,13 +331,13 @@ pub fn executar_chaves(config: &AppConfig, write: &mut dyn Write) -> EFDResult<(
 }
 
 #[cfg(test)]
-#[path = "../tests/extrair_chaves_modo_unico_tests.rs"]
-mod extrair_chaves_modo_unico_tests;
+#[path = "../testes/executar/extrair_chaves_modo_unico_testes.rs"]
+mod extrair_chaves_modo_unico_testes;
 
 #[cfg(test)]
-#[path = "../tests/extrair_chaves_tests.rs"]
-mod extrair_chaves_tests;
+#[path = "../testes/executar/extrair_chaves_testes.rs"]
+mod extrair_chaves_testes;
 
 #[cfg(test)]
-#[path = "../tests/extrair_chaves_paralelismo_tests.rs"]
-mod extrair_chaves_paralelismo_tests;
+#[path = "../testes/executar/extrair_chaves_paralelismo_testes.rs"]
+mod extrair_chaves_paralelismo_testes;

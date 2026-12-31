@@ -46,5 +46,5 @@ fn preparar_dir_temporario(dir: &Path) -> EFDResult<()> {
 }
 
 #[cfg(test)]
-#[path = "../tests/executar_tests.rs"]
-mod executar_tests;
+#[path = "../testes/executar/executar_testes.rs"]
+mod executar_testes;

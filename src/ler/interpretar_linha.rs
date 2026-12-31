@@ -205,16 +205,6 @@ pub fn parse_sped_fields(
     )
 }
 
-//----------------------------------------------------------------------------//
-//                                   Tests                                    //
-//----------------------------------------------------------------------------//
-//
-// cargo test -- --help
-// cargo test -- --nocapture
-// cargo test -- --show-output
-
-/// Run tests with:
-/// cargo test -- --show-output parser_tests
 #[cfg(test)]
-#[path = "../tests/interpretar_linha_tests.rs"]
-mod interpretar_linha_tests;
+#[path = "../testes/ler/interpretar_linha_testes.rs"]
+mod interpretar_linha_testes;

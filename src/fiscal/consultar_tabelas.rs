@@ -593,11 +593,6 @@ impl CodigoDoCredito {
     pub const fn to_u16(&self) -> u16 {
         (self.rateio as u16 * 100) + (self.credito as u16)
     }
-
-    /// Verifica se o código refere-se a uma operação de Importação (YY = 08).
-    pub fn eh_importacao(&self) -> bool {
-        matches!(self.credito, TipoDeCredito::Importacao)
-    }
 }
 
 impl FromStr for CodigoDoCredito {
@@ -1706,11 +1701,6 @@ impl CodigoSituacaoTributaria {
         self as u16
     }
 
-    /// Indica se o CST é uma construção interna para fins de relatório
-    pub fn eh_ficticio(&self) -> bool {
-        self.code() >= 490
-    }
-
     /// Indica se o CST deve ser ocultado/limpo após a ordenação
     /// (Ex: Agrupadores técnicos vs Totais que talvez devam aparecer)
     pub fn deve_limpar_cst(&self) -> bool {
@@ -1873,5 +1863,5 @@ impl fmt::Display for CodigoSituacaoTributaria {
 }
 
 #[cfg(test)]
-#[path = "../tests/consultar_tabelas_tests.rs"]
-mod consultar_tabelas_tests;
+#[path = "../testes/fiscal/consultar_tabelas_testes.rs"]
+mod consultar_tabelas_testes;

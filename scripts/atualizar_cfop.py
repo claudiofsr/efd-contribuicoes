@@ -311,8 +311,8 @@ def render_rust(rows: dict[int, str], source_note: str) -> str:
             "];",
             "",
             "#[cfg(test)]",
-            '#[path = "../tests/cfop_tests.rs"]',
-            "mod cfop_tests;",
+            '#[path = "../testes/fiscal/cfop_testes.rs"]',
+            "mod cfop_testes;",
             "",
         ]
     )

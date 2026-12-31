@@ -62,7 +62,6 @@ impl Chaves {
 
     . Fim específico de exportação.
 
-
     The `CFOP_DE_EXPORTACAO` constant array is assumed to be sorted
     for efficient binary search.
     */
@@ -171,28 +170,6 @@ impl Valores {
             self.valor_rbnc_exp,
             self.valor_rb_cum,
         ]
-    }
-
-    /// Compara se todos os campos são aproximadamente iguais a outro objeto.
-    ///
-    /// Comparação otimizada sem alocação de Vec.
-    ///
-    /// # Parameters
-    /// - `other`: o outro objeto do qual você está comparando
-    /// - `delta`: a tolerância de erro permitida
-    ///
-    /// # Returns
-    /// `true` se os valores forem aproximadamente iguais, `false` caso contrário
-    pub fn aproximadamente_iguais(&self, other: &Self, delta: Decimal) -> bool {
-        self.as_array()
-            .iter()
-            .zip(other.as_array())
-            // Uso de all: O método all do iterador é "curto-circuito".
-            // Se o primeiro campo já for diferente além do delta, ele para a execução ali mesmo, sendo muito eficiente.
-            .all(|(a, b)| match (a, b) {
-                (Some(a), Some(b)) => (a - b).abs() <= delta,
-                (a, b) => a == &b,
-            })
     }
 
     /// Retorna uma referência mutável para o campo correspondente ao tipo de rateio.
@@ -1012,9 +989,6 @@ fn get_analises(info_ordenada: &[(Chaves, Valores)]) -> Vec<AnaliseDosCreditos> 
     lines
 }
 
-//----------------------------------------------------------------------------//
-//                                   Tests                                    //
-
 impl Ano for Chaves {
     fn get_ano(&self) -> Option<i32> {
         self.ano
@@ -1057,14 +1031,10 @@ impl AllValues for AnaliseDosCreditos {
     }
 }
 
-//----------------------------------------------------------------------------//
-//
-// cargo test -- --help
-// cargo test -- --nocapture
-// cargo test -- --show-output
-
-/// Run tests with:
-/// cargo test -- --show-output analise_dos_creditos_tests
 #[cfg(test)]
-#[path = "../tests/consolidar_por_natureza_tests.rs"]
-mod consolidar_por_natureza_tests;
+#[path = "../testes/consolidar/consolidar_por_natureza_testes.rs"]
+mod consolidar_por_natureza_testes;
+
+#[cfg(test)]
+#[path = "../testes/consolidar/consolidar_por_natureza_celulas_ausentes_testes.rs"]
+mod consolidar_por_natureza_celulas_ausentes_testes;

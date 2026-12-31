@@ -2,8 +2,6 @@ use super::*;
 
 #[test]
 fn operacoes_com_vetores() {
-    // cargo test -- --show-output operacoes_com_vetores
-
     let mut vec_a = vec![1, 3, 5];
     println!("vec_a: {vec_a:?}");
 
@@ -63,7 +61,6 @@ fn struct_sum() {
 #[test]
 fn struct_multiply() {
     // cargo test
-    // cargo test -- --show-output struct_mul
     let val_a1 = Valores {
         valor_item: Some(dec!(1.0)),
         valor_bc: Some(dec!(1.0)),
@@ -103,8 +100,6 @@ fn struct_multiply() {
 
 #[test]
 fn hashmap_sum_values_by_key() {
-    // cargo test -- --show-output hashmap_sum_values_by_key
-
     let mut docs_fiscais1 = DocsFiscais {
         ..Default::default()
     };

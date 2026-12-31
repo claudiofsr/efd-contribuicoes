@@ -175,5 +175,5 @@ impl<'de> Deserialize<'de> for Cpf {
 }
 
 #[cfg(test)]
-#[path = "../tests/cpf_tests.rs"]
-mod cpf_tests;
+#[path = "../testes/fiscal/cpf_testes.rs"]
+mod cpf_testes;

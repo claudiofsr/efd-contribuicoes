@@ -85,7 +85,6 @@ fn to_optional_integer_invalid_string_returns_error() {
 }
 
 #[test]
-/// cargo test -- --show-output integer_overflow
 fn to_optional_integer_overflow_returns_error() {
     let path = Path::new("test_file.txt");
     let line = 6;
@@ -116,7 +115,6 @@ fn to_optional_integer_overflow_returns_error() {
     }
 }
 
-/// cargo test -- --show-output test_string_parser
 #[test]
 fn test_string_parser() {
     let campo_a: Option<String> = Some("07".to_string());
@@ -157,7 +155,6 @@ fn test_string_parser() {
 
 // --- CompactString --- //
 
-/// cargo test -- --show-output test_to_compact_strings
 #[test]
 fn test_to_compact_string_complex_utf8() {
     // Caso 1: Acentuação Brasileira e espaços triplos
@@ -200,7 +197,6 @@ fn test_to_compact_string_edge_cases() {
     assert_eq!(correct.to_compact_string().unwrap(), "SÃO_PAULO_🚀");
 }
 
-/// cargo test -- --show-output test_to_compact_string_multibyte
 #[test]
 fn test_to_compact_string_multibyte_integrity() {
     // Ç: 2 bytes (Caractere multi-byte)
@@ -244,7 +240,6 @@ fn test_to_compact_string_multibyte_integrity() {
     assert!(result.is_heap_allocated());
 }
 
-/// cargo test -- --show-output test_to_compact_string_boundaries
 #[test]
 fn test_to_compact_string_specific_byte_boundaries() {
     // Ensures we don't slice in the middle of a multi-byte char
@@ -260,7 +255,6 @@ fn test_to_compact_string_specific_byte_boundaries() {
     assert!(!result.is_heap_allocated());
 }
 
-/// cargo test -- --show-output test_to_compact_string_none_empty
 #[test]
 fn test_to_compact_string_none_and_empty() {
     // None input should return None
@@ -277,7 +271,6 @@ fn test_to_compact_string_none_and_empty() {
 }
 
 // --- ToDeciaml --- //
-// cargo test -- --show-output decimal
 
 // Helper para evitar repetição nos testes
 fn mock_context() -> (PathBuf, usize, &'static str) {

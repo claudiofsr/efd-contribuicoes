@@ -97,7 +97,6 @@ fn keys_lines_opcional_suporta_cluster_kyopnr_e_valor_explicito() {
     assert!(Arguments::try_parse_norm(["efd", "-kopnr", "1", "3", "-y", "0"]).is_err());
 }
 
-/// cargo test -- --show-output help_e_exemplos
 #[test]
 fn help_omite_exemplos_e_flag_exemplos_exibe_casos_completos() {
     let short_help = Arguments::command().render_help().to_string();
@@ -165,4 +164,17 @@ fn flags_de_ajuda_versao_e_limpeza() {
     }
     assert!(Arguments::try_parse_from(["efd", "--clear-terminal", "-f"]).is_ok());
     assert!(Arguments::try_parse_from(["efd", "--clear_terminal", "-f"]).is_err());
+}
+
+#[test]
+fn readme_documenta_todas_as_opcoes() {
+    let readme = include_str!("../../../README.md");
+    let ausentes: Vec<String> = <Arguments as clap::CommandFactory>::command()
+        .get_arguments()
+        .filter_map(|opcao| opcao.get_long())
+        .map(|nome| format!("`--{nome}"))
+        .filter(|nome| !readme.contains(nome.as_str()))
+        .collect();
+
+    assert!(ausentes.is_empty(), "opções fora do README: {ausentes:?}");
 }

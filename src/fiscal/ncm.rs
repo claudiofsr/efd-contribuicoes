@@ -41382,5 +41382,5 @@ pub(crate) static NCM_TABLE: &[(u32, &str)] = &[
 ];
 
 #[cfg(test)]
-#[path = "../tests/ncm_tests.rs"]
-mod ncm_tests;
+#[path = "../testes/fiscal/ncm_testes.rs"]
+mod ncm_testes;

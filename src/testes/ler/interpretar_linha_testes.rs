@@ -49,7 +49,6 @@ const SPED_EFD: &str = "\
     ";
 
 #[test]
-/// cargo test -- --show-output parser_serial
 fn parser_serial() -> EFDResult<()> {
     setup_logging(); // Inicializa o logger para o teste
     let temp_file = create_a_temp_file(SPED_EFD, true)?;
@@ -113,7 +112,6 @@ fn parser_serial() -> EFDResult<()> {
 }
 
 #[test]
-/// cargo test -- --show-output run_parser
 fn run_parser() -> EFDResult<()> {
     // Initialize logger for this test
     setup_logging();
@@ -138,7 +136,6 @@ fn run_parser() -> EFDResult<()> {
 }
 
 #[test]
-/// cargo test -- --show-output parser_parallel
 fn parser_parallel() -> EFDResult<()> {
     setup_logging(); // Initialize logger for this test
     let temp_file = create_a_temp_file(SPED_EFD, true)?;

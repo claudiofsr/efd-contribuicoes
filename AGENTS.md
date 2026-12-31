@@ -74,7 +74,7 @@ morto ou obsoleto — inclusive documentação e testes de código removido.
 ## 09. Blindagem por Testes Automatizados e de Regressão
 
 Toda funcionalidade essencial ou recém-implementada tem teste automatizado; toda correção
-de bug tem teste de regressão. Testes claros, simples e fáceis de manter, em `src/tests/`,
+de bug tem teste de regressão. Testes claros, simples e fáceis de manter, em `src/testes/`,
 ligados ao módulo por `#[path]`, garantindo os resultados caso futuros `fixnn.py` alterem
 o código.
 
@@ -141,7 +141,7 @@ dados e cada uma só usa a própria camada ou as anteriores:
 4. `ler` → `extrair` → `consolidar` → `exportar`;
 5. `executar`, que coordena as demais.
 
-`src/tests/lib_arquitetura_tests.rs` verifica esta ordem e o `//!` de cada arquivo
+`src/testes/lib_arquitetura_testes.rs` verifica esta ordem, o lugar dos testes e o `//!` de cada arquivo
 (`ler/blocos/` dispensa o `//!`).
 
 - Pasta de etapa: verbo no infinitivo (`ler`, `extrair`, `exportar`).
@@ -149,6 +149,7 @@ dados e cada uma só usa a própria camada ou as anteriores:
 - Arquivo que define um tipo ou um domínio: substantivo (`documento_fiscal.rs`,
   `fiscal/chave.rs`, `ler/blocos/`).
 - Cada arquivo começa com `//!` de uma frase dizendo o que ele faz; um assunto por arquivo.
-- Cada teste em `src/tests/` leva o nome do arquivo que testa: `<arquivo>[_tema]_tests.rs`.
+- `src/testes/` repete as pastas de `src/`: `src/<pasta>/<arquivo>.rs` é testado em
+  `src/testes/<pasta>/<arquivo>[_tema]_testes.rs`; o `mod.rs` usa o nome da pasta.
 - Nomes vagos (`utils`, `helpers`, `misc`, `new`, `v2`) não são admitidos.
 - Mover ou criar arquivo exige atualizar a árvore do README.md no mesmo fix.

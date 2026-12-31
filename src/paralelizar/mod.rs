@@ -9,5 +9,5 @@ mod planejar;
 pub(crate) use self::{agendar::*, planejar::*};
 
 #[cfg(test)]
-#[path = "../tests/paralelizar_tests.rs"]
-mod paralelizar_tests;
+#[path = "../testes/paralelizar/paralelizar_testes.rs"]
+mod paralelizar_testes;

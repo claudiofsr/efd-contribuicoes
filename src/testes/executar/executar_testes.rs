@@ -5,10 +5,6 @@ use claudiofsr_lib::{blake3_hash, my_print};
 use rust_decimal_macros::dec;
 use std::{fs::File, io::BufWriter, path::PathBuf};
 
-// cargo test -- --help
-// cargo test -- --nocapture
-// cargo test -- --show-output test_executar_programa
-
 #[test]
 fn test_executar_programa() -> EFDResult<()> {
     let filename: &str = "examples/efd_data_random";

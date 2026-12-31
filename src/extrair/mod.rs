@@ -16,9 +16,9 @@ pub use self::{
 };
 
 #[cfg(test)]
-#[path = "../tests/extrair_documentos_tests.rs"]
-mod extrair_documentos_tests;
+#[path = "../testes/extrair/extrair_documentos_testes.rs"]
+mod extrair_documentos_testes;
 
 #[cfg(test)]
-#[path = "../tests/regressao_leitura_tests.rs"]
-mod regressao_leitura_tests;
+#[path = "../testes/extrair/extrair_regressao_leitura_testes.rs"]
+mod extrair_regressao_leitura_testes;

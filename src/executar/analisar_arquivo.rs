@@ -118,5 +118,5 @@ pub(super) fn analisar_arquivo(
 }
 
 #[cfg(test)]
-#[path = "../tests/analisar_arquivo_tests.rs"]
-mod analisar_arquivo_tests;
+#[path = "../testes/executar/analisar_arquivo_testes.rs"]
+mod analisar_arquivo_testes;

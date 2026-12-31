@@ -340,20 +340,10 @@ pub fn get_string_utf8<'a>(
     }
 }
 
-//----------------------------------------------------------------------------//
-//                                   Tests                                    //
-//----------------------------------------------------------------------------//
-//
-// cargo test -- --help
-// cargo test -- --nocapture
-// cargo test -- --show-output
-
-/// Run tests with:
-/// cargo test -- --show-output ler_arquivo
 #[cfg(test)]
-#[path = "../tests/ler_arquivo_blocos_tests.rs"]
-mod ler_arquivo_blocos_tests;
+#[path = "../testes/ler/ler_arquivo_blocos_testes.rs"]
+mod ler_arquivo_blocos_testes;
 
 #[cfg(test)]
-#[path = "../tests/ler_arquivo_efd_tests.rs"]
-mod ler_arquivo_efd_tests;
+#[path = "../testes/ler/ler_arquivo_efd_testes.rs"]
+mod ler_arquivo_efd_testes;

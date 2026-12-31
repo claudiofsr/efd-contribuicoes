@@ -1,8 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 
-# cargo test -- --show-output test_executar_programa
-
 # Substituir informações de CPF/CNPJ e Chave de 44 digitos por números aleatórios
 from random import randint, choice
 import re

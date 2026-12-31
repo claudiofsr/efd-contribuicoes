@@ -57,5 +57,5 @@ pub(super) fn executar(config: &AppConfig, write: &mut dyn Write) -> EFDResult<(
 }
 
 #[cfg(test)]
-#[path = "../../tests/processar_em_fluxo_tests.rs"]
-mod processar_em_fluxo_tests;
+#[path = "../../testes/executar/processar_em_fluxo/processar_em_fluxo_testes.rs"]
+mod processar_em_fluxo_testes;
