@@ -1,31 +1,23 @@
-mod analyze_one;
-mod args;
-mod blocos;
-mod config;
-mod error;
-mod excel;
-mod extractor;
+// As etapas, na ordem em que os dados passam por elas.
+mod configurar;
+mod consolidar;
+mod executar;
+mod exportar;
+mod extrair;
+mod ler;
+
+// Apoio às etapas.
+mod comum;
+mod erros;
 mod fiscal;
-mod keys;
-mod macros;
-mod parser;
-mod pipeline;
-mod recursos;
-mod regex;
-mod relatorio;
-mod sped_file;
-mod structures;
-mod tabelas;
-mod traits;
-mod utils;
+mod paralelizar;
 
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
 pub use self::{
-    analyze_one::*, args::*, blocos::*, config::*, error::*, excel::*, extractor::*, fiscal::*,
-    keys::*, parser::*, pipeline::*, regex::*, relatorio::write_csv, sped_file::*, structures::*,
-    tabelas::*, traits::*, utils::*,
+    comum::*, configurar::*, consolidar::*, erros::*, executar::*, exportar::*, extrair::*,
+    fiscal::*, ler::*,
 };
 
 pub const SMALL_VALUE: Decimal = dec!(0.009); // usado em fn despise_small_values; menor que um centavo

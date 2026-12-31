@@ -173,6 +173,7 @@ Os scripts de manutenção e geração ficam centralizados em [`scripts/`](scrip
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `./scripts/atualizar_cfop.py`     | Gera `src/fiscal/cfop.rs` a partir da planilha oficial da NF-e (IT 2023.002, coluna `TÍTULO`, `scripts/Tabela_CFOP.xlsx`), em tabela estática ordenada para busca binária `O(log N)` |
 | `./scripts/atualizar_ncm.py`      | Baixa a NCM oficial do Portal Único Siscomex/RFB (ou lê `--json`) e gera `src/fiscal/ncm.rs` com `struct Ncm`, formatação `NNNN.NN.NN` e busca binária `O(log N)` sem alocação       |
+| `./scripts/comparar_xlsx.py`      | Compara duas planilhas (ou pastas) XLSX, desconsiderando os metadados (`docProps/`)                                                                                                  |
 | `./scripts/update_completions.sh` | Gera e instala scripts de autocompletar para Zsh, Bash, Fish, Elvish e PowerShell                                                                                                    |
 | `./scripts/benchmark.py`          | Executa benchmarks comparativos de desempenho e memória                                                                                                                              |
 | `./scripts/auditar.py`            | Utilitário auxiliar de auditoria dos relatórios gerados                                                                                                                              |
@@ -198,6 +199,7 @@ efd-contribuicoes/
 │   ├── atualizar_cfop.py        # Gera `src/fiscal/cfop.rs` a partir do XLSX oficial
 │   ├── atualizar_ncm.py         # Gera `src/fiscal/ncm.rs` via API Siscomex/RFB
 │   ├── auditar.py               # Auditoria auxiliar de saídas
+│   ├── comparar_xlsx.py         # Compara planilhas, ignorando os metadados
 │   ├── benchmark.py             # Benchmark unificado e validação de CSV
 │   ├── git-cleanup.sh           # Limpeza auxiliar do repositório Git
 │   └── update_completions.sh    # Geração/instalação de autocompletar para shells
@@ -207,58 +209,47 @@ efd-contribuicoes/
 └── src/
     ├── main.rs                  # Ponto de entrada CLI e configuração de log
     ├── lib.rs                   # Fachada pública da biblioteca
-    ├── args.rs                  # Definição dos argumentos CLI (`clap`) e `-X`
-    ├── config.rs                # `AppConfig`: busca de arquivos, range e flags
-    ├── error.rs                 # `EFDError` e `EFDResult` com rastreamento de origem
-    ├── sped_file.rs             # `SpedFile`, `SpedRecord` e enums dos Blocos 0..9
-    ├── parser.rs                # Despacho e parsing das linhas SPED por registro
-    ├── extractor.rs             # Correlação PIS/COFINS e construção de `DocsFiscais`
-    ├── analyze_one.rs           # Leitura paralela em blocos de 1 MiB e análise de 1 EFD
-    ├── pipeline/                # Execução: escolhe o modo e analisa cada arquivo
-    │   ├── padrao.rs            # Modo padrão (todos os documentos em RAM)
-    │   └── streaming/           # Modo `--stream`: `checkpoint`, `mapa` e `reducao`
-    ├── relatorio/               # Regras comuns aos dois modos
-    │   ├── consolidacao.rs      # Consolidação por arquivo e global, texto do relatório
-    │   ├── documentos.rs        # Filtros, ordem global e coluna `Linhas`
-    │   └── saida_csv.rs         # Escrita do CSV
-    ├── keys.rs                  # Modo `-k`/`--keys` e particionamento por `ModeloDoc`
-    ├── recursos/                # RAM e paralelismo
-    │   ├── ram.rs               # RAM do sistema (cgroup) e do processo, teto de 90%
-    │   ├── estimativa.rs        # Pico de RAM por arquivo e calibração
-    │   ├── planejamento.rs      # Arquivos simultâneos e pool Rayon
-    │   ├── portao.rs            # Admissão por RAM e `--jobs`
-    │   └── agendador.rs         # Execução paralela e consumo em ordem
-    ├── tabelas.rs               # Regras SPED: CST, Natureza BC, CFOP->NatBC, Créd. Presumido
-    ├── traits.rs                # Traits de parsing, `DecimalExt` e agregações
-    ├── utils.rs                 # Helpers genéricos de formatação, Rayon e testes
-    ├── macros.rs                # Macros auxiliares para registros e traits
-    ├── regex.rs                 # `RegexSet` para classificação de colunas no Excel
-    ├── fiscal/                  # Núcleo de tipos-valor e tabelas fiscais (`Copy` + `serde`)
-    │   ├── mod.rs               # Reexportações públicas do domínio fiscal
-    │   ├── cfop.rs              # Tabela oficial CFOP (IT 2023.002), busca binária e `is_importacao`
-    │   ├── ncm.rs               # `Ncm` (8 chars) + tabela oficial Siscomex/RFB zero-alloc
-    │   ├── dv.rs                # Núcleo único Módulo 11 (encapsulado em `fiscal`)
-    │   ├── cnpj.rs              # `Cnpj` numérico/alfanumérico, `ToCNPJ` e formatação
-    │   ├── cpf.rs               # `Cpf` numérico/alfanumérico e formatação
-    │   ├── chave.rs             # `Chave` de 44 caracteres (NT 2026.004) e propriedades
-    │   └── modelo_doc.rs        # `ModeloDoc`: catálogo oficial Tabela 4.1.1 / DF-e
-    ├── excel/                   # Exportação XLSX compatível com Excel
-    │   ├── mod.rs               # Reexportações da camada Excel
-    │   ├── all_data.rs          # Orquestração paralela (`InMemory`) e sequencial
-    │   ├── auto_fit.rs          # Medição paralela zero-alloc de larguras de coluna
-    │   ├── format.rs            # `FormatRegistry`, `FormatKey`, `RowStyle`, `SheetType`
-    │   ├── memory_mode.rs       # `ExcelMemoryMode` (`constant-memory`, `low-memory`, `in-memory`)
-    │   ├── overflow_guard.rs    # Bloqueio visual de transbordamento em passagem única
-    │   └── writer.rs            # Montagem das planilhas e preservação de `<cols>`
-    ├── structures/              # Estruturas analíticas e de consolidação
-    │   ├── mod.rs               # Reexportações de `structures`
-    │   ├── sped_context.rs      # Tabelas do Bloco 0 compartilhadas via `Arc<str>`
-    │   ├── docs_fiscais.rs      # `DocsFiscais`, exportação CSV e escrita direta XLSX
-    │   ├── consolidacao_cst.rs  # Consolidação das operações por CST
-    │   ├── analise_dos_creditos.rs # Análise dos créditos por Natureza da BC e rateio
-    │   └── receita_bruta_segregada.rs # Apuração da receita bruta para rateio
-    ├── blocos/                  # Definições e parsers dos registros dos Blocos 0..9
-    └── tests/                   # Suítes automatizadas e de regressão (`#[path]`)
+    │                            # As etapas, na ordem em que os dados passam:
+    ├── configurar/              # 1. O que fazer
+    │   ├── ler_argumentos.rs    #    Linha de comando (`clap`) e `--exemplos`
+    │   └── montar_configuracao.rs #  `AppConfig`: busca de arquivos, intervalo e opções
+    ├── ler/                     # 2. Do arquivo EFD aos registros
+    │   ├── ler_arquivo.rs       #    Leitura paralela em blocos e análise de 1 EFD
+    │   ├── interpretar_linha.rs #    Cada linha vira o seu registro
+    │   ├── registro_sped.rs     #    `SpedFile`, `SpedRecord` e enums dos blocos
+    │   └── blocos/              #    Registros dos blocos 0 a 9
+    ├── extrair/                 # 3. Dos registros às linhas de detalhe
+    │   ├── montar_contexto.rs   #    Tabelas do bloco 0
+    │   ├── ligar_registros.rs   #    Registro pai e filho (C100 → C170, …)
+    │   ├── percorrer_blocos.rs  #    Percorre cada bloco
+    │   ├── montar_documento.rs  #    Constrói um `DocsFiscais`
+    │   ├── correlacionar_pis_cofins.rs # Alíquotas de PIS e COFINS
+    │   ├── converter_apuracao.rs #   Blocos M e 1
+    │   └── documento_fiscal.rs  #    `DocsFiscais`, a linha de detalhe
+    ├── consolidar/              # 4. Somas e relatório
+    │   ├── filtrar_e_ordenar.rs #    Filtros, ordem global e coluna `Linhas`
+    │   ├── consolidar_por_cst.rs
+    │   ├── consolidar_por_natureza.rs # Créditos por Natureza da BC e rateio
+    │   ├── segregar_receita_bruta.rs
+    │   └── montar_relatorio.rs  #    Texto por arquivo e global
+    ├── exportar/                # 5. Arquivos de saída
+    │   ├── gravar_csv.rs
+    │   └── excel/               #    `montar_abas`, `gravar_planilha`, `formatar_celulas`,
+    │                            #    `ajustar_larguras`, `classificar_colunas`,
+    │                            #    `escolher_memoria`, `impedir_transbordamento`
+    ├── executar/                # Coordena as etapas
+    │   ├── processar_em_memoria.rs # Modo padrão
+    │   ├── processar_em_fluxo/  #    `--stream`: `analisar_arquivos`, `guardar_temporarios`,
+    │   │                        #    `gravar_saidas`
+    │   └── extrair_chaves.rs    #    `--keys`
+    │                            # Apoio às etapas:
+    ├── paralelizar/             # `medir_ram`, `estimar_ram`, `planejar`,
+    │                            # `admitir_analise`, `agendar`
+    ├── comum/                   # `converter_campos`, `operar_valores`, `macros`
+    ├── fiscal/                  # Tipos-valor e tabelas: `Cnpj`, `Cpf`, `Chave`, `Ncm`,
+    │                            # `Cfop`, `ModeloDoc`, `consultar_tabelas`
+    ├── erros.rs                 # `EFDError` e `EFDResult`
+    └── tests/                   # `<arquivo>[_tema]_tests.rs`, ligados por `#[path]`
 ```
 
 ## Desenvolvimento
@@ -270,6 +261,12 @@ cargo test
 cargo bench
 cargo doc --open
 cargo run --example run examples/efd_data_random   # exemplo com dados fictícios
+```
+
+Para conferir se duas execuções geraram a mesma planilha, mesmo com datas de criação diferentes:
+
+```console
+python3 scripts/comparar_xlsx.py novo-antes/ novo-depois/   # ou dois arquivos .xlsx
 ```
 
 O código proíbe `unsafe` (`unsafe_code = "forbid"`).

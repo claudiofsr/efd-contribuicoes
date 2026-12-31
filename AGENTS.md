@@ -23,7 +23,7 @@ Trata-se de auditoria fiscal: nada pode ser inventado.
 
 Exceções (lista fechada):
 
-1. (src/structures/sped_context.rs) fn consolidar_nomes_mais_frequentes() (maioria simples, desempate alfanumérico)
+1. (src/extrair/montar_contexto.rs) fn consolidar_nomes_mais_frequentes() (maioria simples, desempate alfanumérico)
 2. Data de Emissão: quando nem o registro nem o seu registro pai declaram a data,
    usar o Período de Apuração (campo DT_INI do registro 0000). Vale somente para
    a Data de Emissão; a Data de Entrada ausente permanece None.
@@ -119,7 +119,9 @@ não estejam declaradas nela.
 ## 12. Struct e Enum com Serde; Sem macro! nas Construções
 
 Adotar `struct` e `enum` com `serde` em todo o projeto e evitar `macro!` em suas
-construções. Exceções: src/structures e src/sped_file.rs
+construções. Exceções: src/ler/registro_sped.rs, src/extrair/montar_contexto.rs,
+src/extrair/documento_fiscal.rs e os arquivos `consolidar_por_*.rs` e
+`segregar_receita_bruta.rs` de src/consolidar.
 
 ## 13. Execução Direta de Alterações via fixnn.py (nn: 01, 02, 03, ...)
 
@@ -127,3 +129,20 @@ Ao executar `./fix01.py` (02, 03, em diante) em `~/Documents/Rust/projects/efd_c
 aplicar as alterações diretamente nos arquivos do projeto, em estrita conformidade com
 todos os mandamentos anteriores. O que já foi corretamente implementado não é
 reapresentado, por economia e agilidade. Cada `fixnn.py` é idempotente e cirúrgico.
+
+## 14. Arquitetura Didática, com Nomes em pt_BR que Indicam a Ação
+
+A árvore de `src/` deve contar o que o programa faz. As etapas seguem o caminho dos
+dados e cada uma só depende das anteriores e do apoio:
+
+`configurar` → `ler` → `extrair` → `consolidar` → `exportar`, coordenadas por `executar`.
+Apoio: `comum`, `paralelizar`, `fiscal` e `erros.rs`.
+
+- Pasta de etapa: verbo no infinitivo (`ler`, `extrair`, `exportar`).
+- Arquivo que faz algo: `verbo_objeto.rs` (`gravar_csv.rs`, `montar_relatorio.rs`).
+- Arquivo que define um tipo ou um domínio: substantivo (`documento_fiscal.rs`,
+  `fiscal/chave.rs`, `ler/blocos/`).
+- Cada arquivo começa com `//!` de uma frase dizendo o que ele faz; um assunto por arquivo.
+- Cada teste em `src/tests/` leva o nome do arquivo que testa: `<arquivo>[_tema]_tests.rs`.
+- Nomes vagos (`utils`, `helpers`, `misc`, `new`, `v2`) não são admitidos.
+- Mover ou criar arquivo exige atualizar a árvore do README.md no mesmo fix.

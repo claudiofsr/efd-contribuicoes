@@ -19,7 +19,7 @@ Ao final, estas informações são padronizadas em Excel e CSV e escritas em arq
 
     # uso de find + sed para alterar variáveis dos muitos registros.
     # exemplo: impl_sped_record_trait para impl_reg_methods
-    find ./src/blocos -type f -name "*.rs" -exec sed -i -E 's/impl_sped_record_trait/impl_reg_methods/' {} +
+    find ./src/ler/blocos -type f -name "*.rs" -exec sed -i -E 's/impl_sped_record_trait/impl_reg_methods/' {} +
 
     start='let cst_cofins = fields\.get\(([0-9]+)\)\.parse_opt\(\);'
     final='let cst_cofins = fields.get(\1).to_efd_field(file_path, line_number, "CST_COFINS")?;'
@@ -27,14 +27,14 @@ Ao final, estas informações são padronizadas em Excel e CSV e escritas em arq
     start='pub cst_cofins: Option<u16>'
     final='pub cst_cofins: Option<CodigoSituacaoTributaria>'
 
-    find ./src/blocos/bloco_[a-z1-9] -type f -name "*.rs" -exec sed -i -E "s/$start/$final/" {} +
+    find ./src/ler/blocos/bloco_[a-z1-9] -type f -name "*.rs" -exec sed -i -E "s/$start/$final/" {} +
 
     # Para os Imports
     start='use crate::{'
     final='use crate::{ResultExt, '
 
     # Se não houver ResultExt, substitui start por final
-    find ./src/blocos -type f -name "registro_*.rs" -exec sed -i "/ResultExt/ ! s/$start/$final/" {} +
+    find ./src/ler/blocos -type f -name "registro_*.rs" -exec sed -i "/ResultExt/ ! s/$start/$final/" {} +
 
     # Para os Erros
     # Procura o bloco do erro e, se não tiver .loc(), adiciona no fechamento });
@@ -43,7 +43,7 @@ Ao final, estas informações são padronizadas em Excel e CSV e escritas em arq
     start='});'
     final='}).loc();'
 
-    find ./src/blocos -type f -name "registro_*.rs" -exec sed -i "/$context/,/$start/ { /\.loc()/ ! s/$start/$final/ }" {} +
+    find ./src/ler/blocos -type f -name "registro_*.rs" -exec sed -i "/$context/,/$start/ { /\.loc()/ ! s/$start/$final/ }" {} +
 
     cargo test -- --nocapture
     cargo test -- --show-output split_line
