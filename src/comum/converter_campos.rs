@@ -108,9 +108,6 @@ pub trait DecimalExt {
     /// Verifica se o valor é estritamente positivo (maior que zero).
     fn eh_maior_que_zero(&self) -> bool;
 
-    /// Verifica se o valor é nulo ou igual a zero.
-    fn eh_zero(&self) -> bool;
-
     /// Verifica a igualdade exata com outro valor `Decimal`.
     fn eh_igual(&self, other: Decimal) -> bool;
 
@@ -123,10 +120,6 @@ pub trait DecimalExt {
 impl DecimalExt for Decimal {
     fn eh_maior_que_zero(&self) -> bool {
         *self > Decimal::ZERO
-    }
-
-    fn eh_zero(&self) -> bool {
-        self.is_zero()
     }
 
     fn eh_igual(&self, other: Decimal) -> bool {
@@ -143,13 +136,6 @@ impl DecimalExt for Option<Decimal> {
     fn eh_maior_que_zero(&self) -> bool {
         match self {
             Some(d) => d.eh_maior_que_zero(),
-            None => false,
-        }
-    }
-
-    fn eh_zero(&self) -> bool {
-        match self {
-            Some(d) => d.is_zero(),
             None => false,
         }
     }
@@ -549,18 +535,10 @@ bridge_from_str_to_efd!(
 /// Trait fundamental para todos os registros do SPED.
 /// Define a interface comum para navegação, identificação e conversão de tipos (downcast).
 pub trait SpedRecordTrait: Debug + Any + Send + Sync {
-    /// Retorna o nível hierárquico do registro (ex: 0, 1, 2...).
-    fn nivel(&self) -> u16;
-    /// Retorna o caractere identificador do bloco (ex: 'C', '0', 'M').
-    fn bloco(&self) -> char;
     /// Retorna o nome da tag do registro (ex: "C100", "0000").
     fn registro_name(&self) -> &str;
     /// Retorna o número da linha original no arquivo de texto.
     fn line_number(&self) -> usize;
-    /// Facilita o downcast imutável para a struct concreta (via std::any::Any).
-    fn as_any(&self) -> &dyn Any;
-    /// Facilita o downcast mutável para a struct concreta (via std::any::Any).
-    fn as_any_mut(&mut self) -> &mut dyn Any;
 }
 
 /// Implementação de Encaminhamento (Forwarding) para `Option<T>`.
@@ -569,12 +547,6 @@ pub trait SpedRecordTrait: Debug + Any + Send + Sync {
 /// em um `Option<Registro>`, facilitando o uso em macros de extração onde
 /// um registro pai pode ser opcional.
 impl<T: SpedRecordTrait> SpedRecordTrait for Option<T> {
-    /// Retorna o nível do registro interno ou 0 se for None.
-    #[inline(always)]
-    fn nivel(&self) -> u16 {
-        self.as_ref().map_or(0, |r| r.nivel())
-    }
-
     /// Retorna o número da linha original ou 0 se for None.
     #[inline(always)]
     fn line_number(&self) -> usize {
@@ -585,33 +557,6 @@ impl<T: SpedRecordTrait> SpedRecordTrait for Option<T> {
     #[inline(always)]
     fn registro_name(&self) -> &str {
         self.as_ref().map_or("?", |r| r.registro_name())
-    }
-
-    /// Retorna o caractere do bloco ou '?' se for None.
-    #[inline(always)]
-    fn bloco(&self) -> char {
-        self.as_ref().map_or('?', |r| r.bloco())
-    }
-
-    /// Tenta retornar a referência do dado interno como Any.
-    ///
-    /// Se for `Some`, retorna o Any do registro interno (permitindo downcast para a struct).
-    /// Se for `None`, retorna a referência do próprio Option como Any.
-    #[inline(always)]
-    fn as_any(&self) -> &dyn Any {
-        match self {
-            Some(r) => r.as_any(),
-            None => self,
-        }
-    }
-
-    /// Tenta retornar a referência mutável do dado interno como Any.
-    #[inline(always)]
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        match self {
-            Some(r) => r.as_any_mut(),
-            None => self,
-        }
     }
 }
 

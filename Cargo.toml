@@ -19,7 +19,7 @@ keywords = [
 categories = ["command-line-utilities", "text-processing"]
 include = [
     "src/**/*.rs",
-    "scripts/comparar_xlsx.py",
+    "scripts/comparar-arquivos.py",
     "benches/*.rs",
     "examples/*.rs",
     "Cargo.toml",

@@ -1,42 +1,16 @@
 //! Somas, formatação para exibição e agregação de registros.
 
-use crate::{CNPJBase, DATE_FORMAT, DECIMAL_VALOR, DecimalExt, EFDResult, Mes, MesesDoAno};
-use chrono::Local;
+use crate::{CNPJBase, DECIMAL_VALOR, DecimalExt, Mes, MesesDoAno};
 use compact_str::CompactString;
-use log::LevelFilter;
 use rayon::prelude::*;
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::Serializer;
 use std::{
     collections::{HashMap, HashSet},
     fmt::Display,
-    fs,
     hash::Hash,
-    io::Write,
     ops::AddAssign,
 };
-use tempfile::NamedTempFile;
-
-/// Create a named temporary file and write some data into it
-pub fn create_a_temp_file(contents: &str, read_file: bool) -> EFDResult<NamedTempFile> {
-    // Create a file inside of `env::temp_dir()`.
-    let mut file = NamedTempFile::new()?;
-
-    // Write some test data to the file handle.
-    file.write_all(contents.as_bytes())?;
-
-    if read_file {
-        // Reading an entire file into a String:
-        let string = fs::read_to_string(file.path())?; // The '?' operator propagates errors
-        println!(
-            "Conteúdo do arquivo temporário [{:?}]:\n{}",
-            file.path(),
-            string
-        );
-    }
-
-    Ok(file)
-}
 
 // ==============================================================================
 // Helpers de Arquivo e Serialização
@@ -158,39 +132,12 @@ fn somar_trimestres_com_filtro<K, V>(
     mapa_original.extend(somas_mensais);
 }
 
-// ==============================================================================
-// Initialize logging in your test setup
-// ==============================================================================
-
-// Don't forget to initialize logging in your test setup if you want to see warnings
-// from tests. This can be done once in a `before_each` style setup if you have one,
-// or at the start of individual tests.
-// For simple test cases, you can just call it once.
-// However, `env_logger::init()` panics if called multiple times, so use `try_init()`
-// or a `Once` guard for tests.
-
-use std::sync::Once;
-static TEST_LOGGER_INIT: Once = Once::new();
-
-pub fn setup_logging() {
-    TEST_LOGGER_INIT.call_once(|| {
-        let _ = env_logger::builder()
-            .format(|buf, record| {
-                let ts = Local::now().format(DATE_FORMAT);
-                writeln!(
-                    buf,
-                    "[{ts} {:5} {}] {}",
-                    record.level(),
-                    record.target(),
-                    record.args()
-                )
-            })
-            .filter_level(LevelFilter::Warn) // Aparecerá Warn, Error (e Info/Debug se vc mudar aqui)
-            .is_test(true)
-            .try_init();
-    });
-}
-
 #[cfg(test)]
 #[path = "../testes/comum/operar_valores_preservacao_zero_testes.rs"]
 mod operar_valores_preservacao_zero_testes;
+
+#[cfg(test)]
+#[path = "../testes/comum/operar_valores_apoio_testes.rs"]
+mod operar_valores_apoio_testes;
+#[cfg(test)]
+pub use self::operar_valores_apoio_testes::{create_a_temp_file, setup_logging};

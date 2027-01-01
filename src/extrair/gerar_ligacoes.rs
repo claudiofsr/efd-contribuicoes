@@ -61,7 +61,6 @@ macro_rules! impl_filho {
     (@map get_num_doc, $v:ident) => { fn get_num_doc(&self) -> Option<usize> { self.$v } };
 
     // Classificação Fiscal
-    (@map get_cst_pis, $v:ident) => { fn get_cst_pis(&self) -> Option<$crate::CodigoSituacaoTributaria> { self.$v } };
     (@map get_cst_cofins, $v:ident) => { fn get_cst_cofins(&self) -> Option<$crate::CodigoSituacaoTributaria> { self.$v } };
     (@map get_cfop, $v:ident) => { fn get_cfop(&self) -> Option<u16> { self.$v } };
     (@map get_nat_bc_cred, $v:ident) => { fn get_nat_bc_cred(&self) -> Option<u16> { self.$v } };
@@ -69,7 +68,6 @@ macro_rules! impl_filho {
 
     // Decimal/Copy
     (@map get_valor_item, $v:ident) => { fn get_valor_item(&self) -> Option<Decimal> { self.$v } };
-    (@map get_valor_desc, $v:ident) => { fn get_valor_desc(&self) -> Option<Decimal> { self.$v } };
 
     // PIS
     (@map get_valor_bc_pis, $v:ident) => { fn get_valor_bc_pis(&self) -> Option<Decimal> { self.$v } };
@@ -83,13 +81,10 @@ macro_rules! impl_filho {
 
     // Outros Tributos (ICMS, ISS, IPI)
     (@map get_valor_iss, $v:ident) => { fn get_valor_iss(&self) -> Option<Decimal> { self.$v } };
-    (@map get_valor_ipi, $v:ident) => { fn get_valor_ipi(&self) -> Option<Decimal> { self.$v } };
     (@map get_valor_icms, $v:ident) => { fn get_valor_icms(&self) -> Option<Decimal> { self.$v } };
 
     (@map get_aliq_icms, $v:ident) => { fn get_aliq_icms(&self) -> Option<Decimal> { self.$v } };
     (@map get_valor_bc_icms, $v:ident) => { fn get_valor_bc_icms(&self) -> Option<Decimal> { self.$v } };
-    (@map get_valor_icms_st, $v:ident) => { fn get_valor_icms_st(&self) -> Option<Decimal> { self.$v } };
-    (@map get_valor_bc_icms_st, $v:ident) => { fn get_valor_bc_icms_st(&self) -> Option<Decimal> { self.$v } };
 
     // Safety catch
     (@map $other:ident, $v:ident) => { compile_error!(concat!("Chave desconhecida '", stringify!($other), "' em impl_filho!")); };

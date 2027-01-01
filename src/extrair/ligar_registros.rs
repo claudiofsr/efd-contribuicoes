@@ -144,10 +144,6 @@ pub trait RegistroFilho: SpedRecordTrait {
         None
     }
 
-    // Classificação Fiscal
-    fn get_cst_pis(&self) -> Option<CodigoSituacaoTributaria> {
-        None
-    }
     fn get_cst_cofins(&self) -> Option<CodigoSituacaoTributaria> {
         None
     }
@@ -163,9 +159,6 @@ pub trait RegistroFilho: SpedRecordTrait {
 
     // Valores Monetários do Item
     fn get_valor_item(&self) -> Option<Decimal> {
-        None
-    }
-    fn get_valor_desc(&self) -> Option<Decimal> {
         None
     }
 
@@ -195,9 +188,6 @@ pub trait RegistroFilho: SpedRecordTrait {
     fn get_valor_iss(&self) -> Option<Decimal> {
         None
     }
-    fn get_valor_ipi(&self) -> Option<Decimal> {
-        None
-    }
     fn get_valor_icms(&self) -> Option<Decimal> {
         None
     }
@@ -206,12 +196,6 @@ pub trait RegistroFilho: SpedRecordTrait {
         None
     }
     fn get_valor_bc_icms(&self) -> Option<Decimal> {
-        None
-    }
-    fn get_valor_icms_st(&self) -> Option<Decimal> {
-        None
-    }
-    fn get_valor_bc_icms_st(&self) -> Option<Decimal> {
         None
     }
 }
@@ -227,8 +211,8 @@ impl_dopai!(RegistroA100, {
 });
 impl_filho!(RegistroA170, {
     get_num_item: num_item, get_cod_item: cod_item, get_descr_compl: descr_compl, get_valor_item: vl_item,
-    get_valor_desc: vl_desc, get_nat_bc_cred: nat_bc_cred, get_ind_orig_cred: ind_orig_cred,
-    get_cst_pis: cst_pis, get_valor_bc_pis: vl_bc_pis, get_aliq_pis: aliq_pis, get_valor_pis: vl_pis,
+    get_nat_bc_cred: nat_bc_cred, get_ind_orig_cred: ind_orig_cred,
+    get_valor_bc_pis: vl_bc_pis, get_aliq_pis: aliq_pis, get_valor_pis: vl_pis,
     get_cst_cofins: cst_cofins, get_valor_bc_cofins: vl_bc_cofins, get_aliq_cofins: aliq_cofins,
     get_valor_cofins: vl_cofins, get_cod_cta: cod_cta
 });
@@ -243,16 +227,15 @@ impl_dopai!(RegistroC110, {
 });
 impl_filho!(RegistroC170, {
     get_num_item: num_item, get_cod_item: cod_item, get_descr_compl: descr_compl,
-    get_cst_pis: cst_pis, get_cst_cofins: cst_cofins,
+    get_cst_cofins: cst_cofins,
     get_cfop: cfop, get_cod_nat: cod_nat, get_cod_cta: cod_cta,
-    get_valor_item: vl_item, get_valor_desc: vl_desc,
+    get_valor_item: vl_item,
     get_valor_bc_pis: vl_bc_pis, get_aliq_pis: aliq_pis, get_valor_pis: vl_pis,
     get_valor_bc_cofins: vl_bc_cofins, get_aliq_cofins: aliq_cofins, get_valor_cofins: vl_cofins,
-    get_valor_bc_icms: vl_bc_icms, get_aliq_icms: aliq_icms, get_valor_icms: vl_icms,
-    get_valor_bc_icms_st: vl_bc_icms_st, get_valor_icms_st: vl_icms_st, get_valor_ipi: vl_ipi
+    get_valor_bc_icms: vl_bc_icms, get_aliq_icms: aliq_icms, get_valor_icms: vl_icms
 });
 impl_filho!(RegistroC175, {
-    get_valor_item: vl_opr, get_cst_pis: cst_pis, get_cst_cofins: cst_cofins, get_cfop: cfop,
+    get_valor_item: vl_opr, get_cst_cofins: cst_cofins, get_cfop: cfop,
     get_valor_bc_pis: vl_bc_pis, get_aliq_pis: aliq_pis, get_valor_pis: vl_pis,
     get_valor_bc_cofins: vl_bc_cofins, get_aliq_cofins: aliq_cofins, get_valor_cofins: vl_cofins,
     get_cod_cta: cod_cta, get_info_compl: info_compl
@@ -264,7 +247,7 @@ impl_dopai!(RegistroC180, {
    get_cod_item: cod_item, get_cod_ncm: cod_ncm
 });
 impl_filho!(RegistroC181, {
-    get_cst_pis: cst_pis, get_cfop: cfop, get_valor_item: vl_item,
+    get_cfop: cfop, get_valor_item: vl_item,
     get_valor_bc_pis: vl_bc_pis, get_aliq_pis: aliq_pis,
     get_valor_pis: vl_pis, get_cod_cta: cod_cta
 });
@@ -290,7 +273,7 @@ impl_dopai!(RegistroC190, {
 });
 impl_filho!(RegistroC191, {
     get_part_override: cnpj_cpf_part, get_cfop: cfop, get_cod_cta: cod_cta,
-    get_cst_pis: cst_pis, get_valor_item: vl_item, get_valor_bc_pis: vl_bc_pis,
+    get_valor_item: vl_item, get_valor_bc_pis: vl_bc_pis,
     get_aliq_pis: aliq_pis, get_valor_pis: vl_pis,
 });
 impl_filho!(RegistroC195, {
@@ -301,7 +284,7 @@ impl_filho!(RegistroC195, {
 
 impl_dopai!(RegistroC380, { get_dt_emissao: dt_doc_ini, get_cod_mod: cod_mod });
 impl_filho!(RegistroC381, {
-    get_valor_item: vl_item, get_cst_pis: cst_pis, get_valor_bc_pis: vl_bc_pis,
+    get_valor_item: vl_item, get_valor_bc_pis: vl_bc_pis,
     get_aliq_pis: aliq_pis, get_valor_pis: vl_pis, get_cod_item: cod_item, get_cod_cta: cod_cta
 });
 impl_filho!(RegistroC385, {
@@ -316,7 +299,7 @@ impl_dopai!(RegistroC395, {
 });
 impl_filho!(RegistroC396, {
     get_cod_item: cod_item, get_valor_item: vl_item, get_nat_bc_cred: nat_bc_cred,
-    get_cst_pis: cst_pis, get_valor_bc_pis: vl_bc_pis, get_aliq_pis: aliq_pis, get_valor_pis: vl_pis,
+    get_valor_bc_pis: vl_bc_pis, get_aliq_pis: aliq_pis, get_valor_pis: vl_pis,
     get_cst_cofins: cst_cofins, get_valor_bc_cofins: vl_bc_cofins, get_aliq_cofins: aliq_cofins,
     get_valor_cofins: vl_cofins, get_cod_cta: cod_cta
 });
@@ -324,7 +307,7 @@ impl_filho!(RegistroC396, {
 impl_dopai!(RegistroC400, { get_cod_mod: cod_mod }); // Reter info para posterior uso por reg C485
 impl_dopai!(RegistroC405, { get_dt_emissao: dt_doc }); // Reter info para posterior uso por reg C485
 impl_filho!(RegistroC481, {
-    get_valor_item: vl_item, get_cst_pis: cst_pis, get_aliq_pis: aliq_pis,
+    get_valor_item: vl_item, get_aliq_pis: aliq_pis,
     get_valor_pis: vl_pis, get_valor_bc_pis: vl_bc_pis,
     get_cod_item: cod_item, get_cod_cta: cod_cta
 });
@@ -336,7 +319,7 @@ impl_filho!(RegistroC485, {
 
 impl_dopai!(RegistroC490, { get_dt_emissao: dt_doc_ini, get_cod_mod: cod_mod });
 impl_filho!(RegistroC491, {
-    get_cod_item: cod_item, get_cfop: cfop, get_valor_item: vl_item, get_cst_pis: cst_pis,
+    get_cod_item: cod_item, get_cfop: cfop, get_valor_item: vl_item,
     get_valor_bc_pis: vl_bc_pis, get_aliq_pis: aliq_pis, get_valor_pis: vl_pis, get_cod_cta: cod_cta
 });
 impl_filho!(RegistroC495, {
@@ -352,7 +335,7 @@ impl_dopai!(RegistroC500, {
     get_cod_inf: cod_inf, get_chave: chv_doce,
 });
 impl_filho!(RegistroC501, {
-    get_cst_pis: cst_pis, get_valor_item: vl_item, get_nat_bc_cred: nat_bc_cred,
+    get_valor_item: vl_item, get_nat_bc_cred: nat_bc_cred,
     get_valor_bc_pis: vl_bc_pis, get_aliq_pis: aliq_pis, get_valor_pis: vl_pis,
     get_cod_cta: cod_cta
 });
@@ -364,7 +347,7 @@ impl_filho!(RegistroC505, {
 
 impl_dopai!(RegistroC600, { get_dt_emissao: dt_doc, get_cod_mod: cod_mod });
 impl_filho!(RegistroC601, {
-    get_valor_item: vl_item, get_cst_pis: cst_pis, get_valor_bc_pis: vl_bc_pis,
+    get_valor_item: vl_item, get_valor_bc_pis: vl_bc_pis,
     get_aliq_pis: aliq_pis, get_valor_pis: vl_pis, get_cod_cta: cod_cta
 });
 impl_filho!(RegistroC605, {
@@ -374,13 +357,13 @@ impl_filho!(RegistroC605, {
 
 impl_dopai!(RegistroC860, { get_dt_emissao: dt_doc, get_cod_mod: cod_mod });
 impl_filho!(RegistroC870, {
-    get_valor_item: vl_item, get_cst_pis: cst_pis, get_cst_cofins: cst_cofins, get_cfop: cfop,
+    get_valor_item: vl_item, get_cst_cofins: cst_cofins, get_cfop: cfop,
     get_valor_bc_pis: vl_bc_pis, get_aliq_pis: aliq_pis, get_valor_pis: vl_pis,
     get_aliq_cofins: aliq_cofins, get_valor_cofins: vl_cofins,
     get_valor_bc_cofins: vl_bc_cofins, get_cod_item: cod_item, get_cod_cta: cod_cta
 });
 impl_filho!(RegistroC880, {
-    get_cod_item: cod_item, get_valor_item: vl_item, get_cst_pis: cst_pis,
+    get_cod_item: cod_item, get_valor_item: vl_item,
     get_cst_cofins: cst_cofins, get_cfop: cfop, get_valor_pis: vl_pis,
     get_valor_cofins: vl_cofins, get_cod_cta: cod_cta
 });
@@ -394,7 +377,7 @@ impl_dopai!(RegistroD100, {
     get_cod_inf: cod_inf, get_cod_cta: cod_cta,
 });
 impl_filho!(RegistroD101, {
-    get_nat_bc_cred: nat_bc_cred, get_valor_item: vl_item, get_cst_pis: cst_pis,
+    get_nat_bc_cred: nat_bc_cred, get_valor_item: vl_item,
     get_aliq_pis: aliq_pis, get_valor_pis: vl_pis, get_valor_bc_pis: vl_bc_pis,
     get_cod_cta: cod_cta
 });
@@ -409,7 +392,7 @@ impl_dopai!(RegistroD200, {
     get_cfop: cfop,
 });
 impl_filho!(RegistroD201, {
-    get_valor_item: vl_item, get_cst_pis: cst_pis, get_valor_bc_pis: vl_bc_pis,
+    get_valor_item: vl_item, get_valor_bc_pis: vl_bc_pis,
     get_aliq_pis: aliq_pis, get_valor_pis: vl_pis, get_cod_cta: cod_cta
 });
 impl_filho!(RegistroD205, {
@@ -419,7 +402,7 @@ impl_filho!(RegistroD205, {
 
 impl_filho!(RegistroD300, {
     get_dt_emissao: dt_ref, get_cfop: cfop, get_valor_item: vl_doc,
-    get_cst_pis: cst_pis, get_cst_cofins: cst_cofins,
+    get_cst_cofins: cst_cofins,
     get_valor_bc_pis: vl_bc_pis, get_aliq_pis: aliq_pis, get_aliq_cofins: aliq_cofins,
     get_valor_pis: vl_pis, get_valor_cofins: vl_cofins,
     get_valor_bc_cofins: vl_bc_cofins,
@@ -427,7 +410,7 @@ impl_filho!(RegistroD300, {
 });
 impl_filho!(RegistroD350, {
     get_dt_emissao: dt_doc, get_cod_mod: cod_mod, get_valor_item: vl_brt,
-    get_cst_pis: cst_pis, get_cst_cofins: cst_cofins,
+    get_cst_cofins: cst_cofins,
     get_valor_bc_pis: vl_bc_pis, get_aliq_pis: aliq_pis, get_valor_pis: vl_pis,
     get_aliq_cofins: aliq_cofins, get_valor_cofins: vl_cofins,
     get_valor_bc_cofins: vl_bc_cofins, get_cod_cta: cod_cta
@@ -438,7 +421,7 @@ impl_dopai!(RegistroD500, {
     get_cod_mod: cod_mod, get_cod_inf: cod_inf, get_num_doc: num_doc,
 });
 impl_filho!(RegistroD501, {
-    get_nat_bc_cred: nat_bc_cred, get_valor_item: vl_item, get_cst_pis: cst_pis,
+    get_nat_bc_cred: nat_bc_cred, get_valor_item: vl_item,
     get_valor_bc_pis: vl_bc_pis, get_aliq_pis: aliq_pis, get_valor_pis: vl_pis,
     get_cod_cta: cod_cta
 });
@@ -453,7 +436,7 @@ impl_dopai!(RegistroD600, {
     get_valor_icms: vl_icms, get_valor_bc_icms: vl_bc_icms
 });
 impl_filho!(RegistroD601, {
-    get_valor_item: vl_item, get_cst_pis: cst_pis, get_valor_bc_pis: vl_bc_pis,
+    get_valor_item: vl_item, get_valor_bc_pis: vl_bc_pis,
     get_aliq_pis: aliq_pis, get_valor_pis: vl_pis, get_cod_cta: cod_cta
 });
 impl_filho!(RegistroD605, {
@@ -466,7 +449,7 @@ impl_filho!(RegistroD605, {
 impl_filho!(RegistroF100, {
     get_cod_part: cod_part, get_cod_item: cod_item, get_dt_emissao: dt_oper, get_valor_item: vl_oper,
 
-    get_cst_pis: cst_pis, get_valor_bc_pis: vl_bc_pis,
+    get_valor_bc_pis: vl_bc_pis,
     get_aliq_pis: aliq_pis, get_valor_pis: vl_pis,
 
     get_cst_cofins: cst_cofins, get_valor_bc_cofins: vl_bc_cofins, get_aliq_cofins: aliq_cofins,
@@ -478,7 +461,7 @@ impl_filho!(RegistroF100, {
 
 impl_filho!(RegistroF120, {
     get_valor_item: vl_oper_dep, get_descr_item: desc_bem_imob, get_nat_bc_cred: nat_bc_cred,
-    get_cst_pis: cst_pis, get_cst_cofins: cst_cofins, get_aliq_pis: aliq_pis,
+    get_cst_cofins: cst_cofins, get_aliq_pis: aliq_pis,
     get_valor_pis: vl_pis, get_aliq_cofins: aliq_cofins, get_valor_cofins: vl_cofins,
     get_valor_bc_cofins: vl_bc_cofins, get_descr_compl: desc_bem_imob, get_cod_cta: cod_cta,
     get_ind_orig_cred: ind_orig_cred,
@@ -488,7 +471,7 @@ impl_filho!(RegistroF130, {
     get_dt_emissao: mes_oper_aquis,
     get_nat_bc_cred: nat_bc_cred, get_cod_cta: cod_cta,
     get_valor_item: vl_bc_cofins, get_descr_item: desc_bem_imob,
-    get_cst_pis: cst_pis, get_cst_cofins: cst_cofins, get_aliq_pis: aliq_pis,
+    get_cst_cofins: cst_cofins, get_aliq_pis: aliq_pis,
     get_valor_pis: vl_pis, get_aliq_cofins: aliq_cofins, get_valor_cofins: vl_cofins,
     get_valor_bc_cofins: vl_bc_cofins, get_descr_compl: desc_bem_imob,
     get_ind_orig_cred: ind_orig_cred,
@@ -496,7 +479,7 @@ impl_filho!(RegistroF130, {
 
 impl_filho!(RegistroF150, {
     get_nat_bc_cred: nat_bc_cred, get_cod_cta: cod_cta,
-    get_valor_item: vl_tot_est, get_descr_item: desc_est, get_cst_pis: cst_pis,
+    get_valor_item: vl_tot_est, get_descr_item: desc_est,
     get_cst_cofins: cst_cofins, get_aliq_pis: aliq_pis, get_valor_pis: vl_cred_pis,
     get_aliq_cofins: aliq_cofins, get_valor_cofins: vl_cred_cofins,
     get_valor_bc_cofins: vl_bc_est, get_descr_compl: desc_est
@@ -505,21 +488,21 @@ impl_filho!(RegistroF150, {
 impl_filho!(RegistroF200, {
     get_part_override: cpf_cnpj_adqu,
     get_dt_emissao: dt_oper, get_valor_item: vl_tot_rec, get_info_compl: inf_comp,
-    get_cst_pis: cst_pis, get_cst_cofins: cst_cofins,
+    get_cst_cofins: cst_cofins,
     get_aliq_pis: aliq_pis, get_valor_pis: vl_pis, get_aliq_cofins: aliq_cofins,
     get_valor_cofins: vl_cofins, get_valor_bc_cofins: vl_bc_cofins
 });
 
 impl_filho!(RegistroF205, {
     get_valor_item: vl_cus_inc_per_esc,
-    get_cst_pis: cst_pis, get_cst_cofins: cst_cofins,
+    get_cst_cofins: cst_cofins,
     get_aliq_pis: aliq_pis, get_aliq_cofins: aliq_cofins,
     // VL_BC_CUS_INC é acumulado: só os créditos do período são levados.
     get_valor_pis: vl_cred_pis_desc, get_valor_cofins: vl_cred_cofins_desc,
 });
 impl_filho!(RegistroF210, {
     get_valor_item: vl_cus_orc,
-    get_cst_pis: cst_pis, get_cst_cofins: cst_cofins,
+    get_cst_cofins: cst_cofins,
     get_aliq_pis: aliq_pis, get_aliq_cofins: aliq_cofins,
     get_valor_bc_pis: vl_bc_cred, get_valor_bc_cofins: vl_bc_cred,
     get_valor_pis: vl_cred_pis_util, get_valor_cofins: vl_cred_cofins_util,
@@ -527,27 +510,27 @@ impl_filho!(RegistroF210, {
 
 impl_filho!(RegistroF500, {
     get_valor_item: vl_rec_caixa, get_info_compl: info_compl,
-    get_cst_pis: cst_pis, get_cst_cofins: cst_cofins,
+    get_cst_cofins: cst_cofins,
     get_aliq_pis: aliq_pis, get_aliq_cofins: aliq_cofins,
     get_valor_pis: vl_pis, get_valor_cofins: vl_cofins, get_cod_cta: cod_cta,
     get_valor_bc_pis: vl_bc_pis, get_valor_bc_cofins: vl_bc_cofins,
 });
 impl_filho!(RegistroF510, {
     get_valor_item: vl_rec_caixa, get_info_compl: info_compl,
-    get_cst_pis: cst_pis, get_cst_cofins: cst_cofins,
+    get_cst_cofins: cst_cofins,
     get_valor_pis: vl_pis, get_valor_cofins: vl_cofins,
     get_cod_mod: cod_mod, get_cfop: cfop, get_cod_cta: cod_cta,
 });
 impl_filho!(RegistroF525, {
     get_valor_item: vl_rec, get_info_compl: info_compl,
-    get_cst_pis: cst_pis, get_cst_cofins: cst_cofins,
+    get_cst_cofins: cst_cofins,
     get_cod_cta: cod_cta, get_num_doc: num_doc,
     get_cod_item: cod_item, get_part_override: cnpj_cpf
 
 });
 impl_filho!(RegistroF550, {
     get_valor_item: vl_rec_comp, get_info_compl: info_compl,
-    get_cst_pis: cst_pis, get_cst_cofins: cst_cofins,
+    get_cst_cofins: cst_cofins,
     get_aliq_pis: aliq_pis, get_aliq_cofins: aliq_cofins,
     get_valor_pis: vl_pis, get_valor_cofins: vl_cofins,
     get_valor_bc_pis: vl_bc_pis, get_valor_bc_cofins: vl_bc_cofins,
@@ -555,14 +538,14 @@ impl_filho!(RegistroF550, {
 });
 impl_filho!(RegistroF560, {
     get_valor_item: vl_rec_comp, get_info_compl: info_compl,
-    get_cst_pis: cst_pis, get_cst_cofins: cst_cofins,
+    get_cst_cofins: cst_cofins,
     get_valor_pis: vl_pis, get_valor_cofins: vl_cofins,
     get_cod_mod: cod_mod, get_cfop: cfop, get_cod_cta: cod_cta,
 });
 
 // Bloco I
 impl_filho!(RegistroI100, {
-    get_valor_item: vl_rec, get_info_compl: info_compl, get_cst_pis: cst_pis_cofins,
+    get_valor_item: vl_rec, get_info_compl: info_compl,
     get_cst_cofins: cst_pis_cofins, get_aliq_pis: aliq_pis, get_valor_pis: vl_pis,
     get_aliq_cofins: aliq_cofins, get_valor_cofins: vl_cofins, get_valor_bc_cofins: vl_bc_cofins
 });
@@ -571,7 +554,7 @@ impl_filho!(RegistroI100, {
 
 //impl_filho!(RegistroM500, { get_cod_cred: cod_cred, get_aliq_cofins: aliq_cofins, get_valor_bc_cofins: vl_bc_cofins });
 impl_filho!(RegistroM105, {
-    get_cst_pis: cst_pis, get_valor_bc_pis: vl_bc_pis,
+    get_valor_bc_pis: vl_bc_pis,
     get_nat_bc_cred: nat_bc_cred, get_info_compl: desc_cred,
 });
 impl_filho!(RegistroM505, {

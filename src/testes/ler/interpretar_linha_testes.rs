@@ -106,7 +106,6 @@ fn parser_serial() -> EFDResult<()> {
     sped_file_data.sort_records_by_line_number();
 
     // Imprime a árvore hierárquica para conferência
-    sped_file_data.print_structure();
 
     Ok(())
 }
@@ -152,7 +151,6 @@ fn parser_parallel() -> EFDResult<()> {
     // let mut sped_file = sped_file_data.lock().unwrap();
 
     sped_file.sort_records_by_line_number();
-    sped_file.print_structure();
 
     let registros_do_bloco_c = sped_file.get_bloco_c();
     println!("Bloco C: {:?}\n", registros_do_bloco_c);

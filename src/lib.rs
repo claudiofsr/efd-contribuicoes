@@ -17,10 +17,17 @@ mod paralelizar;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
+// API pública: o domínio fiscal e o que o binário, os `examples` e os `benches` usam.
 pub use self::{
-    comum::*, configurar::*, consolidar::*, erros::*, executar::*, exportar::*, extrair::*,
-    fiscal::*, ler::*,
+    configurar::{AppConfig, Arguments, ExcelMemoryMode, OUTPUT_DIRECTORY},
+    consolidar::{Chaves, Valores, obter_chaves_valores},
+    erros::{EFDError, EFDResult, format_error},
+    executar::{executar_chaves, executar_programa},
+    extrair::DocsFiscais,
+    fiscal::*,
 };
+// Uso interno: o compilador acusa o que ficar sem uso.
+pub(crate) use self::{comum::*, consolidar::*, executar::*, exportar::*, extrair::*, ler::*};
 
 pub const SMALL_VALUE: Decimal = dec!(0.009); // usado em fn despise_small_values; menor que um centavo
 pub const DELIMITER_CHAR: char = '|';

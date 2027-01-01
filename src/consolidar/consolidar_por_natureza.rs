@@ -444,6 +444,7 @@ pub fn acumular_natureza(linhas: &[DocsFiscais]) -> AcumuladoNatureza {
     }
 }
 
+#[cfg(test)]
 pub fn consolidar_natureza_da_base_de_calculo(
     config: &AppConfig,
     linhas: &[DocsFiscais],

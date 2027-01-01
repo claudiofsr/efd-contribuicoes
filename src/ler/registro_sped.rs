@@ -1,6 +1,8 @@
 //! `SpedFile`, `SpedRecord` e os enums dos blocos.
 
-use crate::{EFDError, EFDResult, ResultExt, SpedRecordTrait, blocos::*};
+use crate::blocos::*;
+#[cfg(test)]
+use crate::{EFDError, EFDResult, ResultExt};
 use rayon::prelude::*;
 
 // ============================================================================
@@ -72,11 +74,6 @@ macro_rules! define_sped_record {
 
             impl $bloco {
                 #[inline(always)]
-                pub fn nivel(&self) -> u16 {
-                    match self { $( Self::$variant(r) => r.nivel, )* }
-                }
-
-                #[inline(always)]
                 pub fn line_number(&self) -> usize {
                     match self { $( Self::$variant(r) => r.line_number, )* }
                 }
@@ -87,15 +84,7 @@ macro_rules! define_sped_record {
                     match self { $( Self::$variant(_) => $reg_name, )* }
                 }
 
-                /// Obtém o caractere do Bloco (primeiro caractere do registro)
-                #[inline(always)]
-                pub fn bloco(&self) -> char {
-                    match self {
-                        // Extrai o primeiro char da string literal em tempo de compilação
-                        $( Self::$variant(_) => $reg_name.chars().next().unwrap_or('?'), )*
-                    }
-                }
-
+                #[cfg(test)]
                 /// Permite o downcast genérico acessando a struct interna
                 #[inline(always)]
                 pub fn as_any(&self) -> &dyn std::any::Any {
@@ -104,6 +93,7 @@ macro_rules! define_sped_record {
                     }
                 }
 
+                #[cfg(test)]
                 /// Retorna a struct interna como Any para downcast mutável
                 #[inline(always)]
                 pub fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
@@ -122,11 +112,6 @@ macro_rules! define_sped_record {
             // Implementa o Trait para o Bloco
             impl $crate::SpedRecordTrait for $bloco {
                 #[inline]
-                fn nivel(&self) -> u16 {
-                    self.nivel()
-                }
-
-                #[inline]
                 fn line_number(&self) -> usize {
                     self.line_number()
                 }
@@ -134,23 +119,6 @@ macro_rules! define_sped_record {
                 #[inline]
                 fn registro_name(&self) -> &str {
                     self.registro_name()
-                }
-
-                #[inline]
-                fn bloco(&self) -> char {
-                    self.bloco()
-                }
-
-                // Estas implementações permitem que o SpedRecord (Enum)
-                // converta a referência de volta para a struct concreta.
-                #[inline]
-                fn as_any(&self) -> &dyn std::any::Any {
-                    self.as_any()
-                }
-
-                #[inline]
-                fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-                    self.as_any_mut() // Chama o método do Enum que faz o match
                 }
             }
         )*
@@ -164,45 +132,7 @@ macro_rules! define_sped_record {
         }
 
         impl SpedRecord {
-            /// Retorna o número da linha original no arquivo texto.
-            #[inline]
-            pub fn line_number(&self) -> usize {
-                match self { $( Self::$bloco(b) => b.line_number(), )* }
-            }
-
-            /// Retorna o nome do registro (Ex: "C100", "0000").
-            #[inline]
-            pub fn registro_name(&self) -> &str {
-                match self { $( Self::$bloco(b) => b.registro_name(), )* }
-            }
-
-            /// Identifica a qual bloco o registro pertence.
-            #[inline]
-            pub fn bloco(&self) -> char {
-                match self { $( Self::$bloco(b) => b.bloco(), )* }
-            }
-
-            #[inline]
-            pub fn as_any(&self) -> &dyn std::any::Any {
-                match self { $( Self::$bloco(b) => b.as_any(), )* }
-            }
-
-            #[inline]
-            pub fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-                match self { $( Self::$bloco(b) => b.as_any_mut(), )* }
-            }
-
-            /// Downcast genérico para converter SpedRecord em uma struct concreta (ex: RegistroC100).
-            ///
-            /// Se o registro atual não for do tipo `T`, retorna `EFDError::RecordCastError`
-            /// contendo o nome do registro que **realmente** está armazenado.
-            #[inline]
-            pub fn downcast_ref<T: 'static>(&self) -> EFDResult<&T> {
-                self.as_any().downcast_ref::<T>().map_loc(|_|
-                    EFDError::RecordCastError(self.registro_name().to_string())
-                )
-            }
-
+            #[cfg(test)]
             /// Método de impressão para visualização formatada.
             ///
             /// Aproveita o #[derive(Debug)] implementado recursivamente em todos os blocos e registros.
@@ -510,6 +440,7 @@ impl SpedFile {
         });
     }
 
+    #[cfg(test)]
     /// Busca o primeiro registro imutável com máxima performance.
     /// O(1) para localizar o bloco e O(N) para localizar o registro dentro do bloco.
     ///
@@ -548,6 +479,7 @@ impl SpedFile {
         }
     }
 
+    #[cfg(test)]
     /// Obtém uma referência mutável para o primeiro registro encontrado com o nome solicitado.
     /// Realiza a busca diretamente no bloco correto para máxima performance.
     ///
@@ -590,6 +522,7 @@ impl SpedFile {
         }
     }
 
+    #[cfg(test)]
     /// Retorna uma lista filtrada de registros específicos em paralelo.
     ///
     /// Esta implementação é O(1) para encontrar o bloco e O(N/CPUs) para filtrar.
@@ -623,64 +556,6 @@ impl SpedFile {
             '9' => filter_parallel!(self.bloco_9),
             _ => Vec::new(),
         }
-    }
-
-    /// Imprime a árvore hierárquica do arquivo para debug.
-    pub fn print_structure(&self) {
-        println!("--- Sped File Structure ---");
-
-        // Chamamos o helper para cada campo da struct.
-        // A ordem aqui define a ordem da impressão (0, A, C... 9).
-        self.print_bloco_helper('0', &self.bloco_0);
-        self.print_bloco_helper('A', &self.bloco_a);
-        self.print_bloco_helper('C', &self.bloco_c);
-        self.print_bloco_helper('D', &self.bloco_d);
-        self.print_bloco_helper('F', &self.bloco_f);
-        self.print_bloco_helper('I', &self.bloco_i);
-        self.print_bloco_helper('M', &self.bloco_m);
-        self.print_bloco_helper('P', &self.bloco_p);
-        self.print_bloco_helper('1', &self.bloco_1);
-        self.print_bloco_helper('9', &self.bloco_9);
-
-        println!("---------------------------");
-    }
-
-    /// Helper genérico para imprimir informações de qualquer bloco.
-    /// T precisa implementar BlockRecordTrait (para nome e linha)
-    /// e Debug (para a representação visual).
-    fn print_bloco_helper<T>(&self, bloco_char: char, registros: &[T])
-    where
-        T: SpedRecordTrait + std::fmt::Debug,
-    {
-        if registros.is_empty() {
-            return;
-        }
-
-        println!("Bloco {} ({} registros):", bloco_char, registros.len());
-        const MAX: usize = 10;
-        let spaces = registros
-            .iter()
-            .take(MAX)
-            .map(|r| r.line_number())
-            .max()
-            .unwrap_or(1)
-            .to_string()
-            .len();
-
-        // Imprime apenas os MAX primeiros registros
-        for rec in registros.iter().take(MAX) {
-            println!(
-                "  [{:4}] L{: <spaces$} {:?}",
-                rec.registro_name(),
-                rec.line_number(),
-                rec
-            );
-        }
-
-        if registros.len() > MAX {
-            println!("  ...");
-        }
-        println!(); // Linha em branco entre blocos
     }
 }
 

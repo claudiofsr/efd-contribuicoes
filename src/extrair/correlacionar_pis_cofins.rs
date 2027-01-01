@@ -434,11 +434,6 @@ pub struct CreditCorrelationManager {
 }
 
 impl CreditCorrelationManager {
-    pub fn clear(&mut self) {
-        self.cache.clear();
-        self.correlacao_inexistente = false;
-    }
-
     /// Armazena (M100/M105) - Permite duplicatas para ter vagas suficientes
     ///
     /// Informações do PIS

@@ -1,17 +1,9 @@
+//! Descrição da natureza e sua obtenção a partir do CFOP.
+
 use super::*;
 
 #[test]
-fn write_descricao_com_codigo_equivale_a_descricao_com_codigo() {
-    for cred in [
-        TipoDeCredito::AliquotaBasica,
-        TipoDeCredito::Importacao,
-        TipoDeCredito::Outros,
-    ] {
-        let mut buf = String::new();
-        cred.write_descricao_com_codigo(&mut buf).unwrap();
-        assert_eq!(buf, cred.descricao_com_codigo());
-    }
-
+fn write_descricao_com_codigo_da_natureza() {
     for nat in [
         NaturezaBaseCalculo::AquisicaoBensRevenda,
         NaturezaBaseCalculo::EstoqueAberturaBens,
@@ -26,17 +18,6 @@ fn write_descricao_com_codigo_equivale_a_descricao_com_codigo() {
         } else {
             assert_eq!(buf, nat.to_string());
         }
-    }
-
-    for cst in [
-        CodigoSituacaoTributaria::OperTribAliqBasica,
-        CodigoSituacaoTributaria::CredVincExclRecTribMI,
-        CodigoSituacaoTributaria::OutrasOper,
-    ] {
-        let mut buf = String::new();
-        cst.write_descricao_com_codigo(&mut buf).unwrap();
-        assert_eq!(buf, cst.descricao_com_codigo());
-        assert!(buf.starts_with(&format!("{:02} - ", cst.code())));
     }
 }
 
@@ -63,17 +44,10 @@ fn obter_natureza_da_bc_respeita_faixa_de_credito() {
 }
 
 #[test]
-fn option_traits_de_cst_e_natureza_retornam_some_ou_none() {
+fn option_da_natureza_retorna_some_ou_none() {
     assert_eq!(None::<NaturezaBaseCalculo>.descricao(), None);
     assert!(
         Some(NaturezaBaseCalculo::AquisicaoBensRevenda)
-            .descricao()
-            .is_some()
-    );
-
-    assert_eq!(None::<CodigoSituacaoTributaria>.descricao(), None);
-    assert!(
-        Some(CodigoSituacaoTributaria::OperTribAliqBasica)
             .descricao()
             .is_some()
     );

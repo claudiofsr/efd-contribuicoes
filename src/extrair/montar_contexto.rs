@@ -6,7 +6,7 @@ use rayon::prelude::*;
 use rust_decimal::Decimal;
 use std::{
     collections::{BTreeMap, HashMap},
-    path::{Path, PathBuf},
+    path::Path,
     sync::Arc,
 };
 
@@ -24,8 +24,6 @@ use crate::{Bloco0, Cnpj, Cpf, EFDResult, blocos::*};
 /// através de ponteiros baratos, economizando significativamente a memória RAM.
 #[derive(Debug, Default)]
 pub struct SpedContext {
-    pub path: PathBuf,
-
     // Cache do nome do arquivo para uso repetitivo
     pub arquivo_efd: Arc<str>,
 
@@ -78,7 +76,6 @@ impl SpedContext {
         // const MIN_BATCH_SIZE: usize = 5_000;
 
         let mut ctx = Self {
-            path: path.to_path_buf(),
             arquivo_efd: path.to_string_lossy().into(),
             ..Self::default()
         };

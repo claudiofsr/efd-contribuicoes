@@ -10,11 +10,6 @@ macro_rules! impl_reg_methods {
     ($struct_name:ident) => {
         impl $crate::SpedRecordTrait for $struct_name {
             #[inline]
-            fn nivel(&self) -> u16 {
-                self.nivel
-            }
-
-            #[inline]
             fn line_number(&self) -> usize {
                 self.line_number
             }
@@ -22,23 +17,6 @@ macro_rules! impl_reg_methods {
             #[inline]
             fn registro_name(&self) -> &str {
                 &self.registro
-            }
-
-            #[inline]
-            fn bloco(&self) -> char {
-                self.bloco
-            }
-
-            // Estas implementações permitem que o SpedRecord (Enum)
-            // converta a referência de volta para a struct concreta.
-            #[inline]
-            fn as_any(&self) -> &dyn std::any::Any {
-                self
-            }
-
-            #[inline]
-            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-                self
             }
         }
     };

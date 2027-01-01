@@ -118,7 +118,7 @@ Os números dos exemplos são ilustrativos: use os que `-f` mostrar.
 8) Conferir se duas planilhas têm o mesmo conteúdo (ignora os metadados):
    efd-contribuicoes -r 1 12 && mv novo novo-padrao
    efd-contribuicoes -sr 1 12
-   python3 scripts/comparar_xlsx.py novo-padrao novo
+   python3 scripts/comparar-arquivos.py novo-padrao novo
 
 9) Integração com `read-xml`, `cruzamento-fiscal` e `join_with_assignments`:
    efd-contribuicoes -pnr 1 3

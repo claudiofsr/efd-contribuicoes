@@ -253,6 +253,7 @@ pub fn acumular_cst(linhas: &[DocsFiscais]) -> AcumuladoCST {
     )
 }
 
+#[cfg(test)]
 pub fn consolidar_operacoes_por_cst(
     linhas: &[DocsFiscais],
 ) -> EFDResult<(Option<String>, Vec<ConsolidacaoCST>)> {

@@ -33,12 +33,6 @@ fn create_mock_context() -> SpedContext {
 // ------------------------------------------------------------------------
 #[derive(Debug)]
 struct RegMockPai {
-    /// Nível hierárquico
-    pub nivel: u16,
-
-    /// Organização do Arquivo da EFD Contribuições - Blocos e Registros
-    pub bloco: char,
-
     /// Código de 4 caracteres do Registro
     pub registro: String,
 
@@ -71,12 +65,6 @@ impl RegistroPai for RegMockPai {
 // ------------------------------------------------------------------------
 #[derive(Debug)]
 struct RegMockFilho {
-    /// Nível hierárquico
-    pub nivel: u16,
-
-    /// Organização do Arquivo da EFD Contribuições - Blocos e Registros
-    pub bloco: char,
-
     /// Código de 4 caracteres do Registro
     pub registro: String,
 
@@ -85,7 +73,6 @@ struct RegMockFilho {
 
     num_item: Option<u16>,
     vl_item: Option<Decimal>,
-    cst_pis: Option<CodigoSituacaoTributaria>,
     aliq_pis: Option<Decimal>,
     vl_pis: Option<Decimal>,
     // Campos para override (sobrescrever dados do pai)
@@ -102,9 +89,6 @@ impl RegistroFilho for RegMockFilho {
     }
     fn get_valor_item(&self) -> Option<Decimal> {
         self.vl_item
-    }
-    fn get_cst_pis(&self) -> Option<CodigoSituacaoTributaria> {
-        self.cst_pis
     }
     fn get_aliq_pis(&self) -> Option<Decimal> {
         self.aliq_pis
@@ -236,8 +220,6 @@ fn test_builder_inheritance_logic() {
 
     // Dados do Pai
     let pai = RegMockPai {
-        nivel: 1,
-        bloco: 'P',
         registro: "MOCK_PAI".to_string(),
         line_number: 20,
 
@@ -248,14 +230,11 @@ fn test_builder_inheritance_logic() {
 
     // Dados do Filho (alguns campos vazios para forçar herança)
     let filho = RegMockFilho {
-        nivel: 2,
-        bloco: 'F',
         registro: "MOCK_FILHO".to_string(),
         line_number: 28,
 
         num_item: Some(1),
         vl_item: Some(dec!(1000.00)),
-        cst_pis: Some(CodigoSituacaoTributaria::CredVincExclRecTribMI),
         aliq_pis: Some(dec!(1.65)),
         vl_pis: Some(dec!(16.50)),
         dt_emissao_override: None, // Deve herdar
@@ -292,8 +271,6 @@ fn test_builder_child_override() {
     let ctx = create_mock_context();
 
     let pai = RegMockPai {
-        nivel: 1,
-        bloco: 'P',
         registro: "MOCK_PAI".to_string(),
         line_number: 20,
 
@@ -303,14 +280,11 @@ fn test_builder_child_override() {
     };
 
     let filho = RegMockFilho {
-        nivel: 2,
-        bloco: 'F',
         registro: "MOCK_FILHO".to_string(),
         line_number: 30,
 
         num_item: Some(1),
         vl_item: Some(dec!(500.00)),
-        cst_pis: None,
         aliq_pis: None,
         vl_pis: None,
         // Override! O filho tem dados próprios que devem vencer o pai
@@ -1014,13 +988,10 @@ fn regressao_resolve_pis_correlation_nao_sobrescreve_aliq_declarada() {
 
     // Caso 1: aliq_pis declarada como 0,00 com aliq_cofins = 7,60 deve preservar 0,00
     let filho_zero = RegMockFilho {
-        nivel: 2,
-        bloco: 'C',
         registro: "C170".to_string(),
         line_number: 10,
         num_item: Some(1),
         vl_item: Some(dec!(100.00)),
-        cst_pis: Some(CodigoSituacaoTributaria::OperTribAliqZero),
         aliq_pis: Some(Decimal::ZERO),
         vl_pis: Some(Decimal::ZERO),
         dt_emissao_override: None,
@@ -1047,13 +1018,10 @@ fn regressao_resolve_pis_correlation_nao_sobrescreve_aliq_declarada() {
 
     // Caso 3: aliq_pis ausente (None) continua usando fallback pela alíquota de COFINS
     let filho_none = RegMockFilho {
-        nivel: 2,
-        bloco: 'C',
         registro: "C195".to_string(),
         line_number: 12,
         num_item: Some(1),
         vl_item: Some(dec!(100.00)),
-        cst_pis: None,
         aliq_pis: None,
         vl_pis: None,
         dt_emissao_override: None,

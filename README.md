@@ -176,7 +176,7 @@ Os scripts de manutenção e geração ficam centralizados em [`scripts/`](scrip
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `./scripts/atualizar_cfop.py`     | Gera `src/fiscal/cfop.rs` a partir da planilha oficial da NF-e (IT 2023.002, coluna `TÍTULO`, `scripts/Tabela_CFOP.xlsx`), em tabela estática ordenada para busca binária `O(log N)` |
 | `./scripts/atualizar_ncm.py`      | Baixa a NCM oficial do Portal Único Siscomex/RFB (ou lê `--json`) e gera `src/fiscal/ncm.rs` com `struct Ncm`, formatação `NNNN.NN.NN` e busca binária `O(log N)` sem alocação       |
-| `./scripts/comparar_xlsx.py`      | Compara duas planilhas (ou pastas) XLSX, desconsiderando os metadados (`docProps/`)                                                                                                  |
+| `./scripts/comparar-arquivos.py`  | Compara planilhas XLSX (desconsiderando `docProps/`) e outros arquivos, dois a dois ou por pasta; `-e` mostra os exemplos                                                            |
 | `./scripts/update_completions.sh` | Gera e instala scripts de autocompletar para Zsh, Bash, Fish, Elvish e PowerShell                                                                                                    |
 | `./scripts/auditar.py`            | Utilitário auxiliar de auditoria dos relatórios gerados                                                                                                                              |
 | `./scripts/nomes-mais-frequentes.py` | Audita os nomes de participantes do CSV contra o registro 0150 das EFD                                                                                                           |
@@ -198,11 +198,11 @@ efd-contribuicoes/
 ├── AGENTS.md                    # Diretrizes de sigilo, fidelidade e testes
 ├── README.md                    # Documentação de uso e arquitetura
 ├── scripts/                     # Scripts de manutenção e geração de tabelas oficiais
-│   ├── Tabela_CFOP.xlsx         # Planilha oficial de CFOP (IT 2023.002): não versionada, baixe antes
+│   ├── Tabela_CFOP.xlsx         # Planilha oficial de CFOP (IT 2023.002), lida por `atualizar_cfop.py`
 │   ├── atualizar_cfop.py        # Gera `src/fiscal/cfop.rs` a partir do XLSX oficial
 │   ├── atualizar_ncm.py         # Gera `src/fiscal/ncm.rs` via API Siscomex/RFB
 │   ├── auditar.py               # Auditoria auxiliar de saídas
-│   ├── comparar_xlsx.py         # Compara planilhas, ignorando os metadados
+│   ├── comparar-arquivos.py     # Compara planilhas (ignora os metadados) e outros arquivos
 │   ├── nomes-mais-frequentes.py # Audita os nomes de participantes do CSV
 │   ├── git-cleanup.sh           # Limpeza auxiliar do repositório Git
 │   └── update_completions.sh    # Geração/instalação de autocompletar para shells
@@ -257,12 +257,19 @@ efd-contribuicoes/
     ├── paralelizar/             # `estimar_ram`, `planejar`, `admitir_analise`, `agendar`
     ├── comum/                   # `converter_campos`, `operar_valores`, `medir_ram`
     ├── fiscal/                  # Tipos-valor e tabelas: `Cnpj`, `Cpf`, `Chave`, `Ncm`,
-    │                            # `Cfop`, `ModeloDoc`, `consultar_tabelas`
+    │                            # `Cfop`, `ModeloDoc` e um arquivo por tabela:
+    │                            # `codigo_da_situacao_tributaria`, `natureza_da_base_de_calculo`,
+    │                            # `tipo_de_credito`, `codigo_do_credito`, `tipo_de_rateio`,
+    │                            # `tipo_de_operacao`, `tipo_do_item`, `grupo_de_contas`,
+    │                            # `indicador_de_origem`, `receita_bruta`, `meses_do_ano`,
+    │                            # `tributo`, `aliquotas`
     ├── erros.rs                 # `EFDError` e `EFDResult`
     └── testes/                  # Mesmas pastas de `src/`: `<arquivo>[_tema]_testes.rs`
         ├── lib_arquitetura_testes.rs # Ordem das etapas, `//!` e lugar dos testes
         ├── configurar/  ler/  extrair/  consolidar/  exportar/  executar/
         └── comum/  fiscal/  paralelizar/
+                                      # `comum/operar_valores_apoio_testes.rs`: apoio comum
+                                      # (arquivo temporário e log)
 ```
 
 ## Desenvolvimento
@@ -279,10 +286,13 @@ cargo run --example run examples/efd_data_random   # exemplo com dados fictício
 Cada teste fica em `src/testes/`, na mesma pasta do arquivo testado, e é ligado a ele por `#[path]`.
 Para rodar só os de uma etapa: `cargo test extrair::`.
 
+A biblioteca exporta o domínio fiscal (`src/fiscal/`) e o que o binário, os `examples` e os
+`benches` usam. O restante é interno (`pub(crate)`), e o compilador acusa o que ficar sem uso.
+
 Para conferir se duas execuções geraram a mesma planilha, mesmo com datas de criação diferentes:
 
 ```console
-python3 scripts/comparar_xlsx.py novo-antes/ novo-depois/   # ou dois arquivos .xlsx
+python3 scripts/comparar-arquivos.py novo-antes/ novo-depois/   # ou dois arquivos
 ```
 
 O código proíbe `unsafe` (`unsafe_code = "forbid"`).

@@ -94,8 +94,8 @@ fn injeta_espaco_apenas_a_direita_de_texto_nao_vazio() {
         apos_operacao: None,
     }];
 
-    let json = serde_json::to_value(SheetGuard::new(&linhas, headers, &kinds)).unwrap();
-    let row = &json[0];
+    let json = serde_json::to_value(RowGuard::new(&linhas[0], headers, &kinds)).unwrap();
+    let row = &json;
 
     assert_eq!(row["texto"], "Texto longo");
     assert_eq!(row["vizinha_vazia"], " ");

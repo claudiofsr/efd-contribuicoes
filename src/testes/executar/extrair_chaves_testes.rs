@@ -89,29 +89,24 @@ fn config_exemplo(copias: usize) -> AppConfig {
 }
 
 // ------------------------------------------------------------------ //
-// normalizar_chave
+// Chave::new
 // ------------------------------------------------------------------ //
 
 #[test]
 fn normalizar_aceita_chave_crua_e_alfanumerica() {
-    assert_eq!(normalizar_chave(K1).as_ref().map(Chave::as_str), Some(K1));
+    assert_eq!(Chave::new(K1).as_ref().map(Chave::as_str), Some(K1));
     assert_eq!(
-        normalizar_chave(&format!("  {K1}\t"))
-            .as_ref()
-            .map(Chave::as_str),
+        Chave::new(&format!("  {K1}\t")).as_ref().map(Chave::as_str),
         Some(K1)
     );
     assert_eq!(
-        normalizar_chave(&format!("{} {}", &K1[..22], &K1[22..]))
+        Chave::new(&format!("{} {}", &K1[..22], &K1[22..]))
             .as_ref()
             .map(Chave::as_str),
         Some(K1)
     );
     let alnum = "35260112ABC345000188550010000012341000012345";
-    assert_eq!(
-        normalizar_chave(alnum).as_ref().map(Chave::as_str),
-        Some(alnum)
-    );
+    assert_eq!(Chave::new(alnum).as_ref().map(Chave::as_str), Some(alnum));
 }
 
 #[test]
@@ -123,7 +118,7 @@ fn normalizar_aceita_chave_formatada_pelo_programa() {
     assert_eq!(
         d.chave_doc
             .as_deref()
-            .and_then(normalizar_chave)
+            .and_then(Chave::new)
             .as_ref()
             .map(Chave::as_str),
         Some(K1)
@@ -147,7 +142,7 @@ fn normalizar_ignora_campos_vazios_ou_invalidos() {
         "٣".repeat(44), // dígitos não ASCII
     ];
     for ruim in &ruins {
-        assert_eq!(normalizar_chave(ruim), None, "campo: {ruim:?}");
+        assert_eq!(Chave::new(ruim), None, "campo: {ruim:?}");
     }
 }
 

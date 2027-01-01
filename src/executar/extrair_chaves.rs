@@ -33,12 +33,6 @@ const PREFIXO_ARQUIVO: &str = "chaves-";
 const SEPARADOR_PARTE: &str = "-parte";
 const EXTENSAO_ARQUIVO: &str = ".txt";
 
-/// Normaliza uma chave crua ou formatada (`DocsFiscais::format`), retornando [`Chave`] (44 chars).
-#[inline]
-pub fn normalizar_chave(campo: &str) -> Option<Chave> {
-    Chave::new(campo)
-}
-
 /// Chaves únicas e ordenadas dos documentos que sobrevivem aos filtros de `config`.
 pub fn extrair_chaves(docs: &[DocsFiscais], config: &AppConfig) -> BTreeSet<Chave> {
     docs.iter()

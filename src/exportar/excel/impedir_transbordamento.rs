@@ -56,38 +56,6 @@ impl OverflowGuard {
     }
 }
 
-/// Envolve uma fatia de structs para serializá-la no `Worksheet` bloqueando
-/// transbordamentos de texto em uma única passagem e sem alocações no heap.
-pub struct SheetGuard<'a, T> {
-    lines: &'a [T],
-    column_names: &'a [&'static str],
-    kinds: &'a [ColumnFormat],
-}
-
-impl<'a, T> SheetGuard<'a, T> {
-    pub const fn new(
-        lines: &'a [T],
-        column_names: &'a [&'static str],
-        kinds: &'a [ColumnFormat],
-    ) -> Self {
-        Self {
-            lines,
-            column_names,
-            kinds,
-        }
-    }
-}
-
-impl<T: Serialize> Serialize for SheetGuard<'_, T> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut seq = serializer.serialize_seq(Some(self.lines.len()))?;
-        for line in self.lines {
-            seq.serialize_element(&RowGuard::new(line, self.column_names, self.kinds))?;
-        }
-        seq.end()
-    }
-}
-
 /// Envolve uma única linha para serializá-la no `Worksheet` com bloqueio de transbordamento.
 pub struct RowGuard<'a, T> {
     line: &'a T,

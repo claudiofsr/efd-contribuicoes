@@ -1,5 +1,6 @@
 //! Leitura: do arquivo da EFD aos registros de cada bloco.
 
+#[expect(dead_code, reason = "os campos espelham o leiaute do Guia Prático")]
 pub mod blocos;
 mod gerar_registros;
 mod interpretar_linha;
