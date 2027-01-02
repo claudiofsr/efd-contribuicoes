@@ -56,6 +56,7 @@ Ao final, estas informações são padronizadas em Excel e CSV e escritas em arq
     cargo clippy
     rustfmt src/main.rs
     cargo b -r && cargo install --path=.
+    cargo fmt && cargo clippy --all-targets -- -D warnings && cargo test -q
 
     # Para ver os avisos (warn) e informações (info)
     RUST_LOG=warn cargo test -- --nocapture | rg warn
@@ -67,6 +68,10 @@ Ao final, estas informações são padronizadas em Excel e CSV e escritas em arq
 
     # Teste de Debug:
     cargo run -- -d -f
+
+    # Medir memoria RAM
+    hyperfine --warmup 2 -r 15 'efd-contribuicoes -cpr 1 20'
+    /usr/bin/time -v efd-contribuicoes -cpr 1 20
 */
 
 fn main() -> ExitCode {

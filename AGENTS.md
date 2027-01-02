@@ -153,3 +153,8 @@ dados e cada uma só usa a própria camada ou as anteriores:
   `src/testes/<pasta>/<arquivo>[_tema]_testes.rs`; o `mod.rs` usa o nome da pasta.
 - Nomes vagos (`utils`, `helpers`, `misc`, `new`, `v2`) não são admitidos.
 - Mover ou criar arquivo exige atualizar a árvore do README.md no mesmo fix.
+
+## 15. EFD Contribuições, escrituração com auditoria.
+
+Informo que o contribuinte pode errar ou omitir de proposito os valores em 0111 para aumentar indevidamente os valores de crédito, por isto a Receita Bruta deve ser calculada e conferida e apurada. Trata-se de uma demonstracao e de uma auditoria.
+As informacoes escrituradas pelo contribuinte em EFD Contribuicoes podem conter erros propositais a fim de aumentar os créditos ou diminuir os débitos. O programa efd-contribuicoes tambem, alem de todas as sua caracteristicas, deve conseguir identificar as possiveis evasoes fiscais pretendidas de forma ilegal conforme a legislacao federal do Brasil.

@@ -63,7 +63,7 @@ thiserror = "2.0"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 log = "0.4"
-env_logger = "0.11" # Or any other logger you prefer (simple_logger, tracing, etc.)
+env_logger = "0.11"                                    # Or any other logger you prefer (simple_logger, tracing, etc.)
 borsh = { version = "1", features = ["derive", "rc"] }
 
 # git = "https://github.com/claudiofsr/claudiofsr_lib"
@@ -85,7 +85,7 @@ features = [
 ]
 
 [dependencies.rust_xlsxwriter]
-version = "0.107"
+version = "0.109"
 features = [
     "constant_memory",
     "chrono",
